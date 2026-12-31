@@ -14,6 +14,14 @@ enum MapTheme: String, CaseIterable, Identifiable {
         case .night: return "Noche"
         }
     }
+
+    var about: String {
+        switch self {
+        case .auto: return "Claro de día, oscuro de noche, según el sol"
+        case .day: return "Siempre claro"
+        case .night: return "Siempre oscuro"
+        }
+    }
 }
 
 /// Qué tan alto está el sol en un lugar y un instante (ecuaciones de la calculadora solar de NOAA).

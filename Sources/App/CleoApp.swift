@@ -3,12 +3,13 @@ import SwiftUI
 @main
 struct CleoApp: App {
     @StateObject private var model = AppModel()
+    @ObservedObject private var settings = AppSettings.shared
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            CleoScreen()
                 .environmentObject(model)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(settings.appTheme.scheme)
         }
     }
 }

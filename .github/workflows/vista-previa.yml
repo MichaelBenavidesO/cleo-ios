@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: vista-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   dibujar:
     runs-on: macos-15
@@ -34,8 +30,17 @@ jobs:
             base64 -i "$f" | fold -w 4000
             echo "PNG-FIN"
           done
-      - name: Compilar la app
+      - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: vista-previa
+          path: salida/*.png
+
+  pantallas:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar la app para iPhone
         run: |
           brew install xcodegen > /dev/null 2>&1
           xcodegen generate > /dev/null
@@ -43,8 +48,13 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > app.log 2>&1 || true
           grep -E "error:|\*\* BUILD" app.log | sort -u
           test -d build/Build/Products/Release-iphoneos/CleoBaquiano.app
-      - uses: actions/upload-artifact@v4
+      - name: Pantallas en el simulador
+        run: bash Herramientas/pantallas.sh
+      - name: Mostrar las imágenes en el registro (base64)
         if: always()
-        with:
-          name: vista-previa
-          path: salida/*.png
+        run: |
+          for f in salida/*.png; do
+            echo "PNG-INICIO $(basename "$f")"
+            base64 -i "$f" | fold -w 4000
+            echo "PNG-FIN"
+          done

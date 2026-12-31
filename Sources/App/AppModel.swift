@@ -13,14 +13,16 @@ final class MapPreview: ObservableObject {
 final class AppModel: NSObject, ObservableObject {
     @Published var dashState: DashState = .idle
     @Published var wantConnected = false
-    @Published var query = ""
-    @Published var results: [Place] = []
-    @Published var searching = false
     @Published var computingRoute = false
     @Published var route: Route?
     @Published var guiding = false
     @Published var guidance: GuidanceInfo?
-    @Published var message: String?
+    @Published private(set) var destination: Place?
+    /// Por qué no hay ruta todavía, para la tarjeta del destino.
+    @Published var routeTrouble: String?
+    @Published var mapLoad: MapLoad?
+    /// Desde cuándo está el mapa en el tablero.
+    @Published private(set) var onSince: Date?
     @Published var weather: WeatherNow?
     @Published var appActive = true
     @Published var locationAllowed = false
@@ -29,6 +31,8 @@ final class AppModel: NSObject, ObservableObject {
     let location = LocationService()
     let calls = CallWatcher()
     let preview = MapPreview()
+    let garage = Garage()
+    let trips = TripKeeper()
 
     private var session: DashSession?
     private var encoder: H264Encoder?
@@ -37,7 +41,8 @@ final class AppModel: NSObject, ObservableObject {
     private var mapTimer: Timer?
     private var mapTimerFps = 0
     private var reconnectWork: DispatchWorkItem?
-    private var destination: Place?
+    private var mapWork: Task<Void, Never>?
+    private var waitingPlace = false
     private var lastNearby: CLLocation?
     private var lastNearbyAt = Date.distantPast
     private var frameCount = 0
@@ -86,6 +91,8 @@ final class AppModel: NSObject, ObservableObject {
         session?.disconnect()
         session = nil
         dashState = .idle
+        onSince = nil
+        if !guiding { trips.finish() }
         UIApplication.shared.isIdleTimerDisabled = false
         if !guiding { location.allowBackground(false) }
     }
@@ -123,6 +130,7 @@ final class AppModel: NSObject, ObservableObject {
 
     private func sessionStateChanged(_ state: DashState) {
         dashState = state
+        if state == .streaming, onSince == nil { onSince = Date() }
         if case .failed = state {
             stopVideo()
             guard wantConnected else { return }
@@ -149,7 +157,6 @@ final class AppModel: NSObject, ObservableObject {
             encoder = enc
         } catch {
             dlog("video", "no se pudo iniciar el codificador: \(error.localizedDescription)")
-            message = "No se pudo iniciar el video: \(error.localizedDescription)"
             return
         }
         frameCount = 0
@@ -268,6 +275,8 @@ final class AppModel: NSObject, ObservableObject {
         locationAllowed = true
         SunPlace.learn(loc.coordinate)
         keepNearby(loc)
+        if waitingPlace { findRoute() }
+        if guiding || dashState == .streaming { trips.add(loc) }
         refreshStatus(loc)
 
         if guiding, let navigator = navigator {
@@ -284,7 +293,7 @@ final class AppModel: NSObject, ObservableObject {
                         arrivedAt = Date()
                         dlog("guía", "llegaste a \(destination?.name ?? "tu destino")")
                     } else if let t = arrivedAt, Date().timeIntervalSince(t) > 20 {
-                        stopGuidance()
+                        stopRoute()
                     }
                 }
             }
@@ -328,42 +337,36 @@ final class AppModel: NSObject, ObservableObject {
 
     // MARK: Búsqueda y ruta
 
-    func search() {
-        let text = query.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return }
-        searching = true
-        message = nil
-        let near = location.last?.coordinate
-        Task {
-            do {
-                let found = try await PlaceSearch.search(text, near: near)
-                await MainActor.run {
-                    self.results = found
-                    self.searching = false
-                    if found.isEmpty { self.message = "No encontré \"\(text)\"." }
-                }
-            } catch {
-                await MainActor.run {
-                    self.searching = false
-                    self.message = "No se pudo buscar: \(error.localizedDescription)"
-                }
-            }
-        }
+    /// Pone la ruta y arranca la guía; sin posición todavía, espera a que llegue.
+    func go(to place: Place) {
+        dlog("ruta", "nuevo destino")
+        if guiding { endGuidance() }
+        route = nil
+        mapLoad = nil
+        destination = place
+        garage.gone(to: place)
+        findRoute()
     }
 
-    func choose(_ place: Place) {
-        guard let from = location.last else {
-            message = "Todavía no tengo tu ubicación (GPS)."
+    /// Busca la ruta al destino puesto (también es el botón Reintentar).
+    func findRoute() {
+        guard let place = destination else { return }
+        guard location.authorized else {
+            routeTrouble = "Cleo no tiene permiso para ver tu ubicación. Elige «Mientras se usa la app» y «Ubicación exacta»."
             return
         }
-        destination = place
-        results = []
-        computeRoute(from: from, to: place, thenGuide: false)
+        guard let from = location.last else {
+            waitingPlace = true
+            routeTrouble = "Buscando tu ubicación. Si tarda, sal a un sitio abierto."
+            return
+        }
+        waitingPlace = false
+        computeRoute(from: from, to: place)
     }
 
-    private func computeRoute(from: CLLocation, to place: Place, thenGuide: Bool) {
+    private func computeRoute(from: CLLocation, to place: Place) {
         computingRoute = true
-        message = nil
+        routeTrouble = nil
         let heading: Double? = from.course >= 0 && from.speed > 1.5 ? from.course : nil
         let avoid = settings.avoidHighways, unpaved = settings.excludeUnpaved
         Task {
@@ -371,16 +374,24 @@ final class AppModel: NSObject, ObservableObject {
                 let r = try await Valhalla.route(from: from.coordinate, heading: heading, to: place.coordinate,
                                                  destinationName: place.name, avoidHighways: avoid, excludeUnpaved: unpaved)
                 await MainActor.run {
+                    guard self.destination?.id == place.id else { return }
                     self.computingRoute = false
-                    self.applyRoute(r)
                     dlog("ruta", "\(Navigator.distanceText(r.lengthM)), \(Navigator.durationText(r.timeS)), \(r.steps.count) maniobras")
-                    if thenGuide { self.startGuidance() }
+                    self.applyRoute(r)
+                    if !self.guiding { self.startGuidance() }
                 }
             } catch {
                 await MainActor.run {
+                    guard self.destination?.id == place.id else { return }
                     self.computingRoute = false
-                    self.message = "No se pudo calcular la ruta: \(error.localizedDescription)"
                     dlog("ruta", "error: \(error.localizedDescription)")
+                    // Con una ruta puesta, la vieja sigue ahí y se vuelve a intentar sola.
+                    guard self.route == nil else { return }
+                    if let e = error as? NetError, case .http = e {
+                        self.routeTrouble = "No encontré una ruta hasta ese lugar."
+                    } else {
+                        self.routeTrouble = "No hay conexión. Conéctate e intenta otra vez."
+                    }
                 }
             }
         }
@@ -389,17 +400,46 @@ final class AppModel: NSObject, ObservableObject {
     private func reroute(from loc: CLLocation) {
         guard let place = destination else { return }
         navShared.update { nav in if nav?.maneuver != DashCommands.maneuverNone { nav?.maneuver = Glyphs.recalculating } }
-        computeRoute(from: loc, to: place, thenGuide: true)
+        computeRoute(from: loc, to: place)
     }
 
     private func applyRoute(_ r: Route) {
         route = r
         if guiding { navigator = Navigator(route: r) }
         // El pedazo del mapa de la ruta viene al teléfono, para la vía sin señal.
-        TileKeeper.shared.prefetch(Tiles.along(r))
+        keepMap(Tiles.along(r), zone: false)
     }
 
-    func startGuidance() {
+    /// Guarda la zona: el mapa a 30 km a la redonda.
+    func keepZone() {
+        guard let here = location.last?.coordinate else { return }
+        keepMap(Tiles.around(here, km: AppModel.zoneKm), zone: true)
+    }
+
+    static let zoneKm = 30.0
+
+    /// Pide los cuadros y cuenta cuántos van; si dejan de llegar, los vuelve a pedir, y al rato dice que quedó en parte.
+    private func keepMap(_ keys: [TileKey], zone: Bool) {
+        mapWork?.cancel()
+        mapLoad = MapLoad(zone: zone, done: 0, all: keys.count, over: false)
+        mapWork = Task.detached(priority: .utility) { [weak self] in
+            let keeper = TileKeeper.shared
+            keeper.prefetch(keys)
+            var before = -1, still = 0
+            while !Task.isCancelled {
+                let done = keys.filter { keeper.has($0) }.count
+                still = done == before ? still + 1 : 0
+                before = done
+                if still > 0 && still % 10 == 0 { keeper.prefetch(keys) }
+                let load = MapLoad(zone: zone, done: done, all: keys.count, over: done == keys.count || still > 40)
+                await MainActor.run { [weak self] in if !Task.isCancelled { self?.mapLoad = load } }
+                if load.over { return }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+            }
+        }
+    }
+
+    private func startGuidance() {
         guard let r = route else { return }
         navigator = Navigator(route: r)
         guiding = true
@@ -408,27 +448,46 @@ final class AppModel: NSObject, ObservableObject {
         location.allowBackground(true)
         UIApplication.shared.isIdleTimerDisabled = true
         if let loc = location.last { locationChanged(loc) }
-        dlog("guía", "guía iniciada hacia \(r.destinationName)")
+        dlog("guía", "guía iniciada")
     }
 
-    func stopGuidance() {
+    private func endGuidance() {
         guiding = false
         navigator = nil
         guidance = nil
-        route = nil
         arrivedAt = nil
         navShared.set(nil)
         titleShared.set("Cleo")
         if !wantConnected {
             location.allowBackground(false)
             UIApplication.shared.isIdleTimerDisabled = false
+            trips.finish()
         }
         dlog("guía", "guía terminada")
     }
 
-    func cancelRoute() {
-        if guiding { stopGuidance() } else {
-            route = nil
-        }
+    /// Quita la ruta y el destino.
+    func stopRoute() {
+        if guiding { endGuidance() }
+        route = nil
+        destination = nil
+        routeTrouble = nil
+        waitingPlace = false
+        computingRoute = false
+        mapLoad = nil
+        mapWork?.cancel()
+    }
+}
+
+/// Cuánto del mapa pedido está ya en el teléfono.
+struct MapLoad: Equatable {
+    let zone: Bool
+    let done: Int, all: Int
+    let over: Bool
+    var full: Bool { done == all }
+
+    var words: String {
+        if over { return full ? "Mapa guardado: funciona sin señal" : "Mapa guardado en parte" }
+        return done == 0 ? "Preparando el mapa sin conexión" : "Guardando el mapa: \(done * 100 / max(all, 1)) %"
     }
 }

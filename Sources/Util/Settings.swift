@@ -39,6 +39,7 @@ final class AppSettings: ObservableObject {
     @Published var cardOnTop: Bool { didSet { d.set(cardOnTop, forKey: "cardOnTop") } }
     /// El anillo del clima y la batería, cuando no hay guía.
     @Published var showRing: Bool { didSet { d.set(showRing, forKey: "showRing") } }
+    @Published var appTheme: AppTheme { didSet { d.set(appTheme.rawValue, forKey: "appTheme") } }
     @Published var detailedLog: Bool { didSet { d.set(detailedLog, forKey: "detailedLog") } }
     /// Tema del mapa propio: Automático (según el sol), Día o Noche.
     @Published var mapTheme: MapTheme { didSet { d.set(mapTheme.rawValue, forKey: "mapTheme") } }
@@ -56,6 +57,7 @@ final class AppSettings: ObservableObject {
         showWeather = d.object(forKey: "showWeather") as? Bool ?? true
         cardOnTop = d.object(forKey: "cardOnTop") as? Bool ?? true
         showRing = d.object(forKey: "showRing") as? Bool ?? true
+        appTheme = AppTheme(rawValue: d.string(forKey: "appTheme") ?? "") ?? .dark
         detailedLog = d.object(forKey: "detailedLog") as? Bool ?? false
         mapTheme = MapTheme(rawValue: d.string(forKey: "mapTheme") ?? "") ?? .auto
     }

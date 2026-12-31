@@ -3,6 +3,7 @@ import CoreLocation
 import CallKit
 import UIKit
 import MapKit
+import AVFoundation
 
 /// Ubicación del teléfono (GPS) para la guía y el mapa.
 final class LocationService: NSObject, CLLocationManagerDelegate {
@@ -122,6 +123,12 @@ struct Place: Identifiable {
 
 /// Búsqueda de lugares con el buscador de Apple Maps.
 enum PlaceSearch {
+    /// Si el error solo dice que no hay ningún lugar con ese nombre.
+    static func nothing(_ error: Error) -> Bool {
+        let e = error as NSError
+        return e.domain == MKErrorDomain && e.code == Int(MKError.placemarkNotFound.rawValue)
+    }
+
     static func search(_ text: String, near: CLLocationCoordinate2D?) async throws -> [Place] {
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = text
@@ -138,6 +145,18 @@ enum PlaceSearch {
     }
 }
 
+/// Las gasolineras de alrededor, la más cercana primero.
+enum FuelSearch {
+    static func near(_ here: CLLocationCoordinate2D) async throws -> [Place] {
+        let request = MKLocalPointsOfInterestRequest(center: here, radius: 10_000)
+        request.pointOfInterestFilter = MKPointOfInterestFilter(including: [.gasStation])
+        let items = try await MKLocalSearch(request: request).start().mapItems
+        return items.map { ($0, Merc.metres(here, $0.placemark.coordinate)) }.sorted { $0.1 < $1.1 }.prefix(12).map { item, metres in
+            Place(name: item.name ?? "Gasolinera", detail: RouteCards.distance(metres, comma: AppSettings.shared.decimalComma), coordinate: item.placemark.coordinate)
+        }
+    }
+}
+
 enum PhoneInfo {
     static func status(gpsOn: Bool, bearing: Double?) -> PhoneStatus {
         let device = UIDevice.current
@@ -146,5 +165,11 @@ enum PhoneInfo {
         let charging = device.batteryState == .charging || device.batteryState == .full
         let b = bearing.map { Int($0) % 360 } ?? -1
         return PhoneStatus(batteryPercent: percent, charging: charging, gpsOn: gpsOn, signalPresent: true, bearingDeg: b)
+    }
+
+    /// El casco o intercomunicador conectado por Bluetooth, si hay uno.
+    static var helmet: String? {
+        AVAudioSession.sharedInstance().currentRoute.outputs
+            .first { [.bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains($0.portType) }?.portName
     }
 }
