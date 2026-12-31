@@ -16,7 +16,18 @@ final class H264Encoder {
     /// (NALs del cuadro, ¿es clave?, milisegundos)
     var onFrame: (([[UInt8]], Bool, Int64) -> Void)?
 
+    /// Cuadros que de verdad salieron del codificador, y el último error (0 si no hubo).
+    let made = Locked<Int>(0)
+    let trouble = Locked<OSStatus>(0)
+
+    private let fps: Int
+    private let bitrate: Int
     private var session: VTCompressionSession?
+    /// Solo en `queue`: iOS puede quitarle el codificador a la app al apagar la pantalla; entonces se hace otro.
+    private var stopped = false
+    private var broken = 0
+    private var needsKey = false
+    private var rebuiltAt = Date.distantPast
     private var pool: CVPixelBufferPool?
     private var sps: [UInt8]?
     private var pps: [UInt8]?
@@ -26,18 +37,21 @@ final class H264Encoder {
     private var inFlight = 0
     private let inFlightLock = NSLock()
 
-    init(fps: Int, bitrate: Int) throws {
+    private static func make(fps: Int, bitrate: Int, software: Bool) throws -> VTCompressionSession {
+        var specification: CFDictionary?
+        if software, #available(iOS 17.4, *) {
+            specification = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false] as CFDictionary
+        }
         var created: VTCompressionSession?
         let status = VTCompressionSessionCreate(
             allocator: nil, width: Int32(Self.width), height: Int32(Self.height),
-            codecType: kCMVideoCodecType_H264, encoderSpecification: nil,
+            codecType: kCMVideoCodecType_H264, encoderSpecification: specification,
             imageBufferAttributes: nil, compressedDataAllocator: nil,
             outputCallback: nil, refcon: nil, compressionSessionOut: &created)
         guard status == noErr, let s = created else {
             throw NSError(domain: "H264Encoder", code: Int(status),
                           userInfo: [NSLocalizedDescriptionKey: "no se pudo crear el codificador (\(status))"])
         }
-        session = s
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Baseline_AutoLevel)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
@@ -49,6 +63,13 @@ final class H264Encoder {
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: 1.0))
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
         VTCompressionSessionPrepareToEncodeFrames(s)
+        return s
+    }
+
+    init(fps: Int, bitrate: Int) throws {
+        self.fps = fps
+        self.bitrate = bitrate
+        session = try Self.make(fps: fps, bitrate: bitrate, software: false)
 
         let attributes: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -71,7 +92,21 @@ final class H264Encoder {
                 VTCompressionSessionInvalidate(s)
             }
             session = nil
+            stopped = true
         }
+    }
+
+    /// El codificador falló: se hace otro, máximo uno por segundo. Si el de hardware falla tres veces, se prueba el de software.
+    private func failed(_ status: OSStatus) {
+        trouble.set(status)
+        guard !stopped, Date().timeIntervalSince(rebuiltAt) >= 1 else { return }
+        rebuiltAt = Date()
+        broken += 1
+        let software = broken > 3 && broken % 2 == 0
+        if broken <= 6 || broken % 30 == 0 { dlog("video", "el codificador falló (\(status)): hago otro\(software ? " por software" : ""), intento \(broken)") }
+        if let old = session { VTCompressionSessionInvalidate(old) }
+        session = try? Self.make(fps: fps, bitrate: bitrate, software: software)
+        needsKey = true
     }
 
     /// Dibuja la imagen en un búfer 528×304 y la codifica.
@@ -89,7 +124,11 @@ final class H264Encoder {
             defer {
                 self.inFlightLock.lock(); self.inFlight -= 1; self.inFlightLock.unlock()
             }
-            guard let session = self.session, let pool = self.pool else { return }
+            guard !self.stopped, let pool = self.pool else { return }
+            guard let session = self.session else {
+                self.failed(kVTInvalidSessionErr)
+                return
+            }
             var buffer: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
             guard let pb = buffer else { return }
@@ -107,7 +146,9 @@ final class H264Encoder {
             CVPixelBufferUnlockBaseAddress(pb, [])
 
             let pts = CMTime(value: timeMs, timescale: 1000)
-            let props: CFDictionary? = forceKeyframe
+            let key = forceKeyframe || self.needsKey
+            self.needsKey = false
+            let props: CFDictionary? = key
                 ? [kVTEncodeFrameOptionKey_ForceKeyFrame as String: true] as CFDictionary
                 : nil
             let status = VTCompressionSessionEncodeFrame(
@@ -116,14 +157,14 @@ final class H264Encoder {
             ) { [weak self] status, _, sample in
                 guard let self = self else { return }
                 if status != noErr {
-                    dlog("video", "error del codificador: \(status)")
+                    self.queue.async { self.failed(status) }
                     return
                 }
                 guard let sample = sample else { return }
                 self.handle(sample, timeMs: timeMs)
             }
             if status != noErr {
-                dlog("video", "no se pudo codificar el cuadro: \(status) (¿la app está en segundo plano?)")
+                self.failed(status)
             }
         }
     }
@@ -181,6 +222,7 @@ final class H264Encoder {
         }
         guard !nals.isEmpty else { return }
         encodedFrames += 1
+        made.update { $0 += 1 }
         if encodedFrames == 1, let s = sps {
             dlog("video", "primer cuadro: SPS \(s.hex) · \(data.count) bytes")
         }

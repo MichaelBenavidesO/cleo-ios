@@ -62,6 +62,10 @@ struct CleoScreen: View {
     private func tour() async {
         let d = UserDefaults.standard
         if d.string(forKey: "buscar") != nil { finding = .place }
+        if d.string(forKey: "oscuro") != nil {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            model.startScreenTest()
+        }
         guard let parts = d.string(forKey: "destino")?.split(separator: ","), parts.count == 3, let lat = Double(parts[0]), let lng = Double(parts[1]) else { return }
         try? await Task.sleep(nanoseconds: 3_000_000_000)
         model.go(to: Place(name: String(parts[2]), detail: "", coordinate: Spot(latitude: lat, longitude: lng)))
@@ -195,7 +199,7 @@ private struct HomeTab: View {
     private func status(_ look: Look) -> some View {
         let (head, line): (String, String) = {
             switch model.dashState {
-            case .streaming: return ("En marcha", "Deja Cleo abierta en la pantalla: en segundo plano, iOS no deja enviar el mapa")
+            case .streaming: return ("En marcha", "Pantalla apagada: haz primero la prueba en Ajustes → Avanzado")
             case .failed(let why): return ("No se pudo conectar", "\(why). Cleo lo vuelve a intentar")
             case .idle where !model.wantConnected: return ("Todo listo para salir", "Pon el contacto, únete al Wi-Fi \(settings.ssid) y toca Conectar")
             default: return ("Conectando con el tablero", model.dashState.label)

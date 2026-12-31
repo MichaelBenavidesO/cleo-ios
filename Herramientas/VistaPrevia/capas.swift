@@ -26,6 +26,13 @@ func rules() {
     check(SpeedCameras.ahead(at, heading: 0, list)?.camera == list[0], "yendo al norte, avisa la del norte")
     check(SpeedCameras.ahead(at, heading: 90, list) == nil, "yendo al oriente, no avisa ninguna")
     check(!SpeedCameras.looksRight("<html>error</html>"), "una página de error no es una lista")
+    var menu = DashMenu()
+    let t = Date(), offer: () -> [DashMenu.Entry] = { [.stop, .own("Casa"), .fuel] }
+    check(menu.press(.left, t, offer: offer) == .zoomOut && menu.press(.right, t, offer: offer) == .zoomIn && menu.press(.centre, t, offer: offer) == .none, "joystick: izquierda aleja y derecha acerca")
+    _ = menu.press(.down, t, offer: offer); _ = menu.press(.right, t, offer: offer)
+    check(menu.card(t)?.title == "Casa" && menu.press(.centre, t, offer: offer) == .chosen(.own("Casa")) && !menu.open(t), "joystick: abajo, derecha y centro eligen Casa")
+    _ = menu.press(.down, t, offer: offer)
+    check(menu.card(t.addingTimeInterval(9)) == nil && menu.press(.centre, t.addingTimeInterval(9), offer: offer) == .none, "joystick: el menú se cierra solo y no elige nada")
     let step = RouteStep(type: 10, exit: 0, glyph: 0, instruction: "Gire a la derecha.", say: "Gire a la derecha.", street: "", beginIndex: 5, lengthM: 0, timeS: 0, isArrival: false)
     var voice = Prompts()
     var said: [String] = []
@@ -97,6 +104,12 @@ func extras() async {
             ctx.saveGState()
             ctx.translateBy(x: CGFloat(i % 6) * 170 - 370, y: CGFloat(i / 6) * 140 + 290)
             RingInk.draw(ring, night: night, in: ctx)
+            ctx.restoreGState()
+        }
+        for (i, card) in [MenuCard(title: "Casa", at: 1, of: 4), MenuCard(title: "Anillo del clima", at: 3, of: 4)].enumerated() {
+            ctx.saveGState()
+            ctx.translateBy(x: 5 + CGFloat(i) * 280 - DashCardInk.x, y: 750 - DashCardInk.y)
+            DashCardInk.draw(DashCards(menu: card), night: night, in: ctx)
             ctx.restoreGState()
         }
         if let image = ctx.makeImage() { save(image, night ? "hoja-noche" : "hoja-dia") }

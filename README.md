@@ -1,4 +1,4 @@
-# Cleo para iPhone (versión de prueba 0.2)
+# Cleo para iPhone (versión de prueba 0.3)
 
 Port para iOS de [Cleo Baquiano](https://github.com/Afecheverri/Cleo-Baquiano) (Android): muestra mapa y guía
 giro a giro en el tablero **Tripper Dash** de la Royal Enfield Guerrilla 450.
@@ -20,13 +20,13 @@ giro a giro en el tablero **Tripper Dash** de la Royal Enfield Guerrilla 450.
 | Rutas en moto (Valhalla) y búsqueda de lugares (Apple) | ✅ |
 | Recalcular si te sales de la ruta | ✅ |
 | Hora, batería y clima en el tablero | ✅ |
-| Zoom con el joystick del tablero | ✅ sin probar en la moto |
+| Joystick: izquierda aleja, derecha acerca, abajo abre un menú (Casa, Trabajo, Gasolina, quitar la ruta, anillo) y el centro elige | ✅ sin probar en la moto |
 | Aviso de llamada en el tablero (sin nombre: iOS no lo da) | ✅ sin probar en la moto |
 | Viajes: recorrido, tiempo, velocidad máxima y dónde quedó la moto | ✅ sin probar en la moto |
 | Waze o Google Maps en el tablero | ❌ no se puede en iOS (abajo se explica) |
 | Leer mensajes de WhatsApp/SMS | ❌ iOS no lo permite |
-| Música y menú del joystick en el tablero | ❌ todavía no |
-| Funcionar con la pantalla apagada | ❌ iOS no deja dibujar ni codificar el mapa en segundo plano |
+| Música en el tablero | ❌ todavía no |
+| Funcionar con la pantalla apagada | 🧪 en prueba: depende de que iOS deje codificar el video así |
 
 ### Por qué no hay Waze ni Google Maps
 
@@ -74,7 +74,9 @@ el pico y placa. Mandan las señales de la vía.
 5. En **Inicio** toca el círculo **Conectar** y espera a que diga **En marcha**. Para terminar, tócalo otra vez.
 6. Toca **¿A dónde vas?**, escribe el lugar y elígelo: la guía arranca sola. Casa, Trabajo y Gasolina salen con un toque.
 7. Antes de salir a una vía sin señal, espera a que diga **Mapa guardado: funciona sin señal**.
-8. Deja **Cleo abierta en la pantalla** todo el tiempo (puedes bajar el brillo).
+8. Pantalla apagada: antes de salir, en casa, usa **Ajustes → Avanzado → Probar con la pantalla apagada**. Si dice
+   **Funciona**, puedes apagarla con el botón lateral después de conectar; no cierres Cleo. Si dice que no, déjala
+   prendida con el brillo bajo.
 
 ## 4. Qué enviar después de cada prueba
 

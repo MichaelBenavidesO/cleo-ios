@@ -32,6 +32,8 @@ struct DashCards: Equatable {
     var camera: CameraCard?
     var hint: String?
     var ring: RingCard?
+    /// El menú del joystick: mientras está abierto, ocupa el lugar del giro.
+    var menu: MenuCard?
 
     /// Las partes del cuadro que ocupan: allí el mapa no escribe nombres.
     var taken: [CGRect] {
@@ -90,6 +92,7 @@ enum DashCardInk {
     static let day = Inks(line: ink(0xFF7D9185), words: ink(0xFF0E1813), soft: ink(0xFF3F5247), accent: ink(0xFFC9540B), plate: ink(0xFAFFFDF6))
 
     static func height(_ cards: DashCards) -> CGFloat {
+        if cards.menu != nil { return turnH + gap + pillH }
         let pill = cards.camera != nil || cards.hint != nil
         return (cards.turn != nil ? turnH : 0) + (pill ? pillH : 0) + (pill && cards.turn != nil ? gap : 0)
     }
@@ -100,6 +103,11 @@ enum DashCardInk {
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         ctx.translateBy(x: x, y: y)
+        if let m = cards.menu {
+            menu(m, inks, ctx)
+            ctx.restoreGState()
+            return
+        }
         var top: CGFloat = 0
         if let turn = cards.turn {
             card(turn, inks, ctx)
@@ -158,6 +166,25 @@ enum DashCardInk {
         ctx.strokeEllipse(in: CGRect(x: x - 14.5 * k, y: y - 14.5 * k, width: 29 * k, height: 29 * k))
         let size = (limit > 99 ? 12 : 16) * k
         Letters.draw(ctx, "\(limit)", x: x, y: y + size * 0.36, size: size, color: dark)
+    }
+
+    private static func menu(_ card: MenuCard, _ inks: Inks, _ ctx: CGContext) {
+        plate(CGRect(x: 0, y: 0, width: width, height: turnH), 18, inks.plate, inks.accent, ctx)
+        ctx.setStrokeColor(inks.accent)
+        ctx.setLineWidth(5)
+        for (tip, base) in [(CGFloat(16), CGFloat(25)), (width - 16, width - 25)] {
+            ctx.move(to: CGPoint(x: base, y: 18))
+            ctx.addLine(to: CGPoint(x: tip, y: 28))
+            ctx.addLine(to: CGPoint(x: base, y: 38))
+        }
+        ctx.strokePath()
+        let most = width - 80
+        let size = min(26, (26 * most / Letters.width(card.title, .bold, 26)).rounded(.down))
+        Letters.draw(ctx, Letters.fit(card.title, size: size, most: most), x: width / 2, y: 37, size: size, color: inks.words)
+        for i in 0..<card.of {
+            disk(width / 2 + (CGFloat(i) - CGFloat(card.of - 1) / 2) * 13, 51, i == card.at ? 4 : 2.5, i == card.at ? inks.accent : inks.soft, ctx)
+        }
+        hint("Centro: elegir", turnH + gap, inks, ctx)
     }
 
     private static func hint(_ text: String, _ y: CGFloat, _ inks: Inks, _ ctx: CGContext) {

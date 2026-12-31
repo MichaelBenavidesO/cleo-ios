@@ -26,6 +26,9 @@ final class AppModel: NSObject, ObservableObject {
     @Published var weather: WeatherNow?
     @Published var appActive = true
     @Published var locationAllowed = false
+    /// La prueba de la pantalla apagada: lo que va diciendo, y si está corriendo.
+    @Published private(set) var screenTest: String?
+    @Published private(set) var testingScreen = false
 
     let settings = AppSettings.shared
     let location = LocationService()
@@ -42,6 +45,10 @@ final class AppModel: NSObject, ObservableObject {
 
     private var session: DashSession?
     private var encoder: H264Encoder?
+    private var testEncoder: H264Encoder?
+    private var darkSince: Date?
+    private var darkMade = 0
+    private var menu = DashMenu()
     private var navigator: Navigator?
     private let frames = MapFrames()
     private var mapTimer: Timer?
@@ -83,6 +90,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func connect() {
+        endScreenTest(nil)
         wantConnected = true
         UIApplication.shared.isIdleTimerDisabled = true
         location.allowBackground(true)
@@ -208,6 +216,7 @@ final class AppModel: NSObject, ObservableObject {
         if guiding {
             if settings.cardOnTop { cards.turn = guidance.flatMap { RouteCards.of($0, comma: settings.decimalComma) } }
         }
+        cards.menu = menu.card(Date())
         cards.camera = cameraCard
         if guiding { return cards }
         guard settings.showRing else { return cards }
@@ -231,9 +240,10 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     @objc private func mapTick() {
-        guard appActive else { return }
+        // Con la pantalla apagada se sigue dibujando solo si el cuadro va para el tablero.
+        let enc = encoder ?? testEncoder
+        guard appActive || enc != nil else { return }
         if mapTimerFps != max(1, settings.fps) { startMapTimer() }
-        let enc = encoder
         let key = frameCount == 0
         let preview = self.preview
         let drawn = frames.draw(mapInput()) { [weak self] image, fresh in
@@ -244,6 +254,7 @@ final class AppModel: NSObject, ObservableObject {
             guard fresh else { return }
             let night = self?.frames.feed.isNight ?? false
             DispatchQueue.main.async {
+                guard self?.appActive == true else { return }
                 preview.image = UIImage(cgImage: image)
                 if preview.night != night { preview.night = night }
             }
@@ -259,16 +270,105 @@ final class AppModel: NSObject, ObservableObject {
                 dlog("app", "la app volvió al frente")
                 frameCount = 0 // el próximo cuadro sale como clave
             } else if wantConnected {
-                dlog("app", "la app pasó a segundo plano: iOS no deja dibujar el mapa; deja la app abierta en la pantalla")
+                dlog("app", "la app pasó a segundo plano: el mapa se sigue mandando")
             }
+        }
+        if phase == .background { wentDark() } else if active { cameBack() }
+    }
+
+    // MARK: Pantalla apagada
+
+    private func wentDark() {
+        guard let enc = encoder ?? testEncoder else { return }
+        darkSince = Date()
+        darkMade = enc.made.get()
+        enc.trouble.set(0)
+    }
+
+    /// Cuenta los cuadros que salieron con la pantalla apagada: queda en el registro y, si era la prueba, se muestra.
+    private func cameBack() {
+        guard let since = darkSince else { return }
+        darkSince = nil
+        guard let enc = encoder ?? testEncoder else { return }
+        let seconds = Date().timeIntervalSince(since)
+        guard seconds >= 10 else {
+            if testingScreen { screenTest = "Fue muy corto. Apaga la pantalla y espera 30 segundos." }
+            return
+        }
+        let made = enc.made.get() - darkMade, wanted = Int(seconds * Double(max(1, settings.fps)))
+        let error = enc.trouble.get()
+        dlog("pantalla", "apagada \(Int(seconds)) s: salieron \(made) de \(wanted) cuadros, error \(error)")
+        guard testingScreen else { return }
+        let part = made * 100 / max(wanted, 1)
+        if part >= 70 {
+            endScreenTest("Funciona: con la pantalla apagada salió el \(min(part, 100)) % de los cuadros.")
+        } else {
+            endScreenTest("En este iPhone no: salió el \(part) % de los cuadros (error \(error)). Deja la pantalla prendida y envía el registro.")
         }
     }
 
+    /// Prueba sin la moto si iOS deja dibujar y codificar el mapa con la pantalla apagada.
+    func startScreenTest() {
+        guard !wantConnected, !testingScreen else { return }
+        guard location.authorized else {
+            screenTest = "Falta el permiso de ubicación."
+            return
+        }
+        guard let enc = try? H264Encoder(fps: settings.fps, bitrate: settings.bitrateKbps * 1000) else {
+            screenTest = "No se pudo abrir el codificador de video."
+            return
+        }
+        testEncoder = enc
+        testingScreen = true
+        frameCount = 0
+        location.allowBackground(true)
+        screenTest = "Ahora apaga la pantalla con el botón lateral, espera 30 segundos y vuelve a Cleo."
+        dlog("pantalla", "empieza la prueba de la pantalla apagada")
+    }
+
+    func endScreenTest(_ result: String?) {
+        guard testingScreen else { return }
+        testingScreen = false
+        testEncoder?.stop()
+        testEncoder = nil
+        screenTest = result
+        if !guiding && !wantConnected { location.allowBackground(false) }
+    }
+
     private func dashButton(_ code: UInt8) {
-        switch code {
-        case 0x14: zoom(by: -1)
-        case 0x13: zoom(by: 1)
-        default: break
+        guard let button = DashMenu.Button(code: code) else { return }
+        switch menu.press(button, Date(), offer: menuEntries) {
+        case .zoomIn: zoom(by: -1)
+        case .zoomOut: zoom(by: 1)
+        case .chosen(let entry): choose(entry)
+        case .changed, .none: break
+        }
+    }
+
+    private func menuEntries() -> [DashMenu.Entry] {
+        var out: [DashMenu.Entry] = []
+        if destination != nil { out.append(.stop) }
+        out += [garage.own(.home), garage.own(.work)].compactMap { $0.map { .own($0.name) } }
+        out.append(.fuel)
+        if !guiding { out.append(.ring) }
+        return out
+    }
+
+    private func choose(_ entry: DashMenu.Entry) {
+        dlog("joystick", "menú: \(entry == .fuel ? "gasolina" : entry == .stop ? "quitar la ruta" : entry == .ring ? "anillo" : "un lugar guardado")")
+        switch entry {
+        case .own(let name):
+            if let place = [garage.own(.home), garage.own(.work)].compactMap({ $0 }).first(where: { $0.name == name }) { go(to: place) }
+        case .stop: stopRoute()
+        case .ring: settings.showRing.toggle()
+        case .fuel:
+            guard let here = location.last?.coordinate else { return }
+            Task {
+                let found = try? await FuelSearch.near(here)
+                await MainActor.run {
+                    if let place = found?.first { self.go(to: place) } else { dlog("joystick", "no encontré gasolineras") }
+                }
+            }
         }
     }
 

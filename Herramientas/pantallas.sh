@@ -31,5 +31,11 @@ foto claro 25 -ssid RE_K1A2_240101 -appTheme light -destino "4.6980,-74.0310,Usa
 foto buscar 8 -ssid RE_K1A2_240101 -buscar SI
 foto viajes 6 -ssid RE_K1A2_240101 -vista trips
 foto ajustes 12 -ssid RE_K1A2_240101 -vista settings
+# La prueba de la pantalla apagada: 20 s en segundo plano y de vuelta.
+xcrun simctl terminate "$UDID" "$ID" 2> /dev/null
+xcrun simctl launch "$UDID" "$ID" -ssid RE_K1A2_240101 -vista settings -oscuro SI > /dev/null; sleep 8
+xcrun simctl launch "$UDID" com.apple.Preferences > /dev/null; sleep 20
+xcrun simctl launch "$UDID" "$ID" > /dev/null; sleep 4
+xcrun simctl io "$UDID" screenshot salida/app-oscuro.png > /dev/null 2>&1; sips -Z 1300 salida/app-oscuro.png > /dev/null
 xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "CleoBaquiano"' --style compact 2> /dev/null | grep -iE "fatal|crash" | head
 ls -la salida

@@ -5,7 +5,7 @@ struct SettingsTab: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var garage: Garage
     @ObservedObject private var settings = AppSettings.shared
-    @State private var advanced = false
+    @State private var advanced = UserDefaults.standard.string(forKey: "oscuro") != nil
     @State private var showLog = false
     @State private var megabytes: Int?
     @Environment(\.colorScheme) private var scheme
@@ -96,6 +96,12 @@ struct SettingsTab: View {
     }
 
     @ViewBuilder private var more: some View {
+        Line()
+        TapRow(title: model.testingScreen ? "Cancelar la prueba" : "Probar con la pantalla apagada",
+               sub: model.screenTest ?? "Sin la moto: revisa si este iPhone puede mandar el mapa así") {
+            if model.testingScreen { model.endScreenTest(nil) } else { model.startScreenTest() }
+        }
+        .disabled(model.wantConnected)
         Line()
         SegmentRow(title: "Envío de comandos", sub: "En Automático, Cleo pasa sola a Directo si el tablero no contesta",
                    options: [(SendMode.auto, "Automático"), (.broadcast, "Broadcast"), (.direct, "Directo")], chosen: $settings.sendMode)
