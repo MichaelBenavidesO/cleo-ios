@@ -31,13 +31,18 @@ foto claro 25 -ssid RE_K1A2_240101 -appTheme light -destino "4.6980,-74.0310,Usa
 foto buscar 8 -ssid RE_K1A2_240101 -buscar SI
 foto viajes 6 -ssid RE_K1A2_240101 -vista trips
 foto ajustes 12 -ssid RE_K1A2_240101 -vista settings
-# La prueba de la pantalla apagada: 20 s en segundo plano y de vuelta.
+# La prueba de la pantalla apagada: 25 s en segundo plano y de vuelta. Lo que pasó sale del registro de la app.
 xcrun simctl terminate "$UDID" "$ID" 2> /dev/null
-xcrun simctl launch "$UDID" "$ID" -ssid RE_K1A2_240101 -vista settings -oscuro SI > /dev/null; sleep 8
-xcrun simctl launch "$UDID" com.apple.Preferences > /dev/null; sleep 20
-xcrun simctl launch "$UDID" "$ID" > /dev/null; sleep 4
-xcrun simctl io "$UDID" screenshot salida/app-oscuro.png > /dev/null 2>&1; sips -Z 1300 salida/app-oscuro.png > /dev/null
-sleep 3
-if [ "$(xcrun simctl spawn "$UDID" defaults read "$ID" darkWorks 2> /dev/null)" = 1 ]; then echo "BIEN  en segundo plano salieron los cuadros"; else echo "FALLA en segundo plano no salieron los cuadros"; fi
+rm -f /tmp/pato.log
+xcrun simctl launch --stdout=/tmp/pato.log "$UDID" "$ID" -ssid RE_K1A2_240101 -vista settings -oscuro SI > /dev/null; sleep 12
+xcrun simctl launch "$UDID" com.apple.Preferences > /dev/null; sleep 25
+xcrun simctl launch "$UDID" "$ID" > /dev/null; sleep 6
+grep -E "\[(pantalla|video|app|gps)\]" /tmp/pato.log | head -40
+if grep -qE "apagada .* salieron ([0-9]+) de" /tmp/pato.log; then
+  read -r MADE WANTED < <(sed -nE 's/.*salieron ([0-9]+) de ([0-9]+) cuadros.*/\1 \2/p' /tmp/pato.log | tail -1)
+  if [ $((MADE * 100)) -ge $((WANTED * 70)) ]; then echo "BIEN  en segundo plano: $MADE de $WANTED cuadros"; else echo "FALLA en segundo plano: $MADE de $WANTED cuadros"; fi
+else
+  echo "FALLA la prueba en segundo plano no terminó"
+fi
 xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "CleoBaquiano"' --style compact 2> /dev/null | grep -iE "fatal|crash" | head
 ls -la salida

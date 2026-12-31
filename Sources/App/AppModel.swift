@@ -286,6 +286,7 @@ final class AppModel: NSObject, ObservableObject {
         guard let enc = encoder ?? testEncoder else { return }
         darkSince = Date()
         darkMade = enc.made.get()
+        dlog("pantalla", "en segundo plano; hasta aquí salieron \(darkMade) cuadros, error \(enc.trouble.get())")
         enc.trouble.set(0)
     }
 

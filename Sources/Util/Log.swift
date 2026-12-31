@@ -38,6 +38,7 @@ final class AppLog: ObservableObject {
         }
         #if DEBUG
         print("[\(tag)] \(message)")
+        fflush(stdout)
         #endif
     }
 
