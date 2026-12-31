@@ -34,6 +34,8 @@ struct DashCards: Equatable {
     var ring: RingCard?
     /// El menú del joystick: mientras está abierto, ocupa el lugar del giro.
     var menu: MenuCard?
+    /// El saludo al conectar: dos renglones en el lugar del giro.
+    var welcome: Welcome?
 
     /// Las partes del cuadro que ocupan: allí el mapa no escribe nombres.
     var taken: [CGRect] {
@@ -43,6 +45,14 @@ struct DashCards: Equatable {
         if ring != nil { out.append(CGRect(x: RingInk.centre.x - 60, y: RingInk.centre.y - 60, width: 120, height: 120)) }
         return out
     }
+}
+
+/// Lo que Pato dice al conectarse con la moto.
+struct Welcome: Equatable {
+    static let seconds = 7.0
+    static let text = "Prepárate para tu nueva aventura"
+    let top = "Prepárate para tu"
+    let bottom = "nueva aventura"
 }
 
 /// La tarjeta de una maniobra de la ruta. Portado de `RouteCards` en `maps/Route.kt`.
@@ -81,6 +91,7 @@ enum DashCardInk {
     static let x: CGFloat = 131
     static let y: CGFloat = 38
     private static let turnH: CGFloat = 62
+    private static let welcomeH: CGFloat = 76
     private static let pillH: CGFloat = 36
     private static let gap: CGFloat = 6
     private static let textX: CGFloat = 68
@@ -93,6 +104,7 @@ enum DashCardInk {
 
     static func height(_ cards: DashCards) -> CGFloat {
         if cards.menu != nil { return turnH + gap + pillH }
+        if cards.welcome != nil { return welcomeH }
         let pill = cards.camera != nil || cards.hint != nil
         return (cards.turn != nil ? turnH : 0) + (pill ? pillH : 0) + (pill && cards.turn != nil ? gap : 0)
     }
@@ -106,6 +118,14 @@ enum DashCardInk {
         if let m = cards.menu {
             menu(m, inks, ctx)
             ctx.restoreGState()
+            return
+        }
+        if let w = cards.welcome {
+            plate(CGRect(x: 0, y: 0, width: width, height: welcomeH), 18, inks.plate, inks.accent, ctx)
+            Letters.draw(ctx, w.top, x: width / 2, y: 32, size: 22, color: inks.words)
+            Letters.draw(ctx, w.bottom, x: width / 2, y: 61, size: 27, color: inks.accent)
+            ctx.restoreGState()
+            if let ring = cards.ring { RingInk.draw(ring, night: dark, in: ctx) }
             return
         }
         var top: CGFloat = 0

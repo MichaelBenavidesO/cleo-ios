@@ -26,6 +26,8 @@ final class AppModel: NSObject, ObservableObject {
     @Published var weather: WeatherNow?
     @Published var appActive = true
     @Published var locationAllowed = false
+    /// El saludo de los primeros segundos con el tablero.
+    @Published private(set) var welcoming = false
     /// La prueba de la pantalla apagada: lo que va diciendo, y si está corriendo.
     @Published private(set) var screenTest: String?
     @Published private(set) var testingScreen = false
@@ -109,6 +111,7 @@ final class AppModel: NSObject, ObservableObject {
         session = nil
         dashState = .idle
         onSince = nil
+        welcoming = false
         if !guiding { trips.finish() }
         UIApplication.shared.isIdleTimerDisabled = false
         if !guiding { location.allowBackground(false) }
@@ -147,7 +150,11 @@ final class AppModel: NSObject, ObservableObject {
 
     private func sessionStateChanged(_ state: DashState) {
         dashState = state
-        if state == .streaming, onSince == nil { onSince = Date() }
+        if state == .streaming, onSince == nil {
+            onSince = Date()
+            welcoming = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + Welcome.seconds) { [weak self] in self?.welcoming = false }
+        }
         if case .failed = state {
             stopVideo()
             guard wantConnected else { return }
@@ -220,6 +227,7 @@ final class AppModel: NSObject, ObservableObject {
             if settings.cardOnTop { cards.turn = guidance.flatMap { RouteCards.of($0, comma: settings.decimalComma) } }
         }
         cards.menu = menu.card(Date())
+        if welcoming { cards.welcome = Welcome() }
         cards.camera = cameraCard
         if let n = notice, Date() < n.until { cards.hint = n.text }
         if guiding { return cards }

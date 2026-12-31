@@ -198,7 +198,7 @@ private struct HomeTab: View {
     private func status(_ look: Look) -> some View {
         let (head, line): (String, String) = {
             switch model.dashState {
-            case .streaming: return ("En marcha", settings.darkWorks ? "Puedes apagar la pantalla. No cierres Pato" : "Pantalla apagada: haz primero la prueba en Ajustes → Avanzado")
+            case .streaming: return (model.welcoming ? Welcome.text : "En marcha", settings.darkWorks ? "Puedes apagar la pantalla. No cierres Pato" : "Pantalla apagada: haz primero la prueba en Ajustes → Avanzado")
             case .failed(let why): return ("No se pudo conectar", "\(why). Pato lo vuelve a intentar")
             case .idle where !model.wantConnected: return ("Todo listo para salir", "Pon el contacto, únete al Wi-Fi \(settings.ssid) y toca Conectar")
             default: return ("Conectando con el tablero", model.dashState.label)

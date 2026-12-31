@@ -112,6 +112,10 @@ func extras() async {
             DashCardInk.draw(DashCards(menu: card), night: night, in: ctx)
             ctx.restoreGState()
         }
+        ctx.saveGState()
+        ctx.translateBy(x: 565 - DashCardInk.x, y: 750 - DashCardInk.y)
+        DashCardInk.draw(DashCards(welcome: Welcome()), night: night, in: ctx)
+        ctx.restoreGState()
         if let image = ctx.makeImage() { save(image, night ? "hoja-noche" : "hoja-dia") }
     }
 }
