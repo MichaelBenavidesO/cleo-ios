@@ -1,381 +1,466 @@
 import Foundation
 import CoreGraphics
 
-// Portado de maps/MapInk.kt de Cleo Baquiano (AGPL-3.0).
-
-/// Todo lo que muestra una imagen del mapa. `gone` es lo ya recorrido de la ruta y `turn` el metro donde se hace lo próximo.
+/// Todo lo que muestra un cuadro del mapa propio de Cleo. `gone` es cuánto de la ruta quedó atrás,
+/// `turn` el metro de la ruta donde se hace lo próximo. Portado de `MapScene` en `maps/MapInk.kt`.
 struct MapScene {
-    var sight: MapSight
-    var tiles: [(TileKey, MapTile)]
-    var night: Bool
+    let view: MapViewport
+    let tiles: [(TileKey, MapTile)]
+    let night: Bool
     var route: Route?
-    var gone = 0.0
+    var gone: Double = 0
     var turn: Double?
     var goal: Spot?
     var cameras: [Spot] = []
     var rider = true
-    var left = "", right = "", foot = ""
-    /// Las partes que ocupan las tarjetas de Cleo: ahí no se escribe ningún nombre.
-    var taken: [CGRect] = []
+    var left = ""
+    var right = ""
+    var foot = ""
+    /// La parte del cuadro que ocupan las tarjetas de Cleo, donde no se escribe ningún nombre.
+    var taken: CGRect?
 }
 
-/// Dibuja el mapa. Colores planos y líneas gruesas: al tablero le llega como video, pocos cuadros por segundo.
+/// Dibuja el mapa. Colores planos y líneas gruesas: el tablero lo recibe como video, pocos cuadros por segundo.
+/// Portado de `maps/MapInk.kt`, con CoreGraphics en un contexto con y hacia abajo.
 enum MapInk {
-    private struct Inks {
-        let ground, green, water, edge, street, main, big, dirt, words, halo, route, routeEdge, gone, plate: Tint
+    struct Inks {
+        let ground, green, water, edge, street, main, big, dirt, words, halo, route, routeEdge, gone, plate: CGColor
     }
 
-    private static let day = Inks(
-        ground: 0xFFEDEAE0, green: 0xFFCFE3C0, water: 0xFFA9CFE8, edge: 0xFFC9C3B2, street: 0xFFFFFFFF, main: 0xFFFFFFFF, big: 0xFFFFD98A,
-        dirt: 0xFFE3CFA8, words: 0xFF26332C, halo: 0xFFFAF8F2, route: 0xFF2F6FE4, routeEdge: 0xFF163E8C, gone: 0xFF9FA8A2, plate: 0xE6FAF8F2)
-    private static let night = Inks(
-        ground: 0xFF10211B, green: 0xFF173329, water: 0xFF183C52, edge: 0xFF0A1612, street: 0xFF486459, main: 0xFF759685, big: 0xFFC09B4E,
-        dirt: 0xFF55503A, words: 0xFFF2F0E6, halo: 0xFF10211B, route: 0xFF4C8DFF, routeEdge: 0xFF0B2350, gone: 0xFF48584F, plate: 0xE610211B)
-    private static let orange: Tint = 0xFFF2812E, orangeDark: Tint = 0xFFD0661A, white: Tint = 0xFFFFFFFF, red: Tint = 0xFFD8322A, fuel: Tint = 0xFF3F7D5E
+    static let day = Inks(
+        ground: ink(0xFFEDEAE0), green: ink(0xFFCFE3C0), water: ink(0xFFA9CFE8), edge: ink(0xFFC9C3B2), street: ink(0xFFFFFFFF),
+        main: ink(0xFFFFFFFF), big: ink(0xFFFFD98A), dirt: ink(0xFFE3CFA8), words: ink(0xFF26332C), halo: ink(0xFFFAF8F2),
+        route: ink(0xFF2F6FE4), routeEdge: ink(0xFF163E8C), gone: ink(0xFF9FA8A2), plate: ink(0xE6FAF8F2))
+    static let night = Inks(
+        ground: ink(0xFF10211B), green: ink(0xFF173329), water: ink(0xFF183C52), edge: ink(0xFF0A1612), street: ink(0xFF486459),
+        main: ink(0xFF759685), big: ink(0xFFC09B4E), dirt: ink(0xFF55503A), words: ink(0xFFF2F0E6), halo: ink(0xFF10211B),
+        route: ink(0xFF4C8DFF), routeEdge: ink(0xFF0B2350), gone: ink(0xFF48584F), plate: ink(0xE610211B))
 
-    /// El ancho de cada clase de vía donde está el motociclista; más lejos es menor.
+    static let orange = ink(0xFFF2812E)
+    static let orangeDark = ink(0xFFD0661A)
+    static let white = ink(0xFFFFFFFF)
+    static let red = ink(0xFFD8322A)
+    private static let fuelInk = ink(0xFF3F7D5E)
+
+    /// El ancho de cada clase de calle donde está el motociclista; más lejos, menos.
     private static let widths: [CGFloat] = [13, 12, 11, 9.5, 8, 6, 3.4]
-    private static let bands: [Double] = [1.12, 1.4, .infinity]
+    private static let bands: [CGFloat] = [1.12, 1.4, .greatestFiniteMagnitude]
     private static let thin: [CGFloat] = [1, 0.78, 0.58]
-    private static let edge: CGFloat = 2.6
-    private static let routeWidth: CGFloat = 11
+    private static let edgeW: CGFloat = 2.6
+    private static let routeW: CGFloat = 11
     private static let streetsFrom = 0.15
     private static let serviceFrom = 0.33
-    private static let margin = 30.0
+    private static let margin: CGFloat = 30
+    private static let namesMost = 6
+    private static let placesMost = 6
+    private static let unit = 60.0
+    private static let riverW: CGFloat = 5
+    private static let flatW: CGFloat = 0.34
+    private static let widthsAt = 0.42
+    private static let leastW = 0.55
+    private static let mostW = 1.25
+    private static let flatRoute: CGFloat = 0.55
+    private static let aheadPx = 3000.0
+    private static let behindPx = 160.0
+    private static let goneW: CGFloat = 0.8
+    private static let arrowPx = 26.0
+    private static let arrowW: CGFloat = 5
+    private static let arrowHead: CGFloat = 11
+    private static let arrowOpen: CGFloat = 2.2
+    private static let namesFar: CGFloat = 1.5
+    private static let aimY: CGFloat = 150
+    private static let nameSize: CGFloat = 16
+    private static let base: CGFloat = 0.36
+    private static let whole = 1000.0
+    private static let placeSize: CGFloat = 20
+    static let footUp: CGFloat = 22
+    static let footX: CGFloat = 96
+    static let footSize: CGFloat = 23
+    private static let footHalf: CGFloat = 56
 
-    /// Dibuja en un contexto con el origen arriba a la izquierda.
-    static func draw(_ scene: MapScene, _ ctx: CGContext) {
-        let brush = Brush(ctx: ctx)
+    /// Dibuja la escena en `ctx`, que ya tiene y hacia abajo y el origen arriba a la izquierda.
+    /// `fill` es el tamaño real del contexto (el video de 528×304 extiende el cuadro de 526×300).
+    static func render(_ scene: MapScene, in ctx: CGContext, fill: CGSize? = nil) {
         let inks = scene.night ? night : day
-        // También los bordes que el cuadro de video tiene de más.
-        brush.fill(CGRect(x: -8, y: -8, width: scene.sight.w + 16, height: scene.sight.h + 16), inks.ground)
-        areas(brush, scene, inks)
-        roads(brush, scene, inks)
-        route(brush, scene, inks)
-        things(brush, scene)
-        names(brush, scene, inks)
-        if scene.rider { rider(brush, CGFloat(scene.sight.cx), CGFloat(scene.sight.cy)) }
-        feet(brush, scene, inks)
+        ctx.setFillColor(inks.ground)
+        ctx.fill(CGRect(origin: .zero, size: fill ?? CGSize(width: scene.view.w, height: scene.view.h)))
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        areas(ctx, scene, inks)
+        roads(ctx, scene, inks)
+        route(ctx, scene, inks)
+        things(ctx, scene)
+        names(ctx, scene, inks)
+        if scene.rider { rider(ctx, scene.view.cx, scene.view.cy) }
+        feet(ctx, scene, inks)
     }
 
-    // MARK: Líneas de los cuadros
-
-    /// Una línea vista una sola vez: sus puntos, su caja y su punto más cercano.
-    private struct Trace {
-        var points: [CGPoint?] = []
-        var west = Double.infinity, east = -Double.infinity, north = Double.infinity, south = -Double.infinity
-        var nearest = Double.infinity
-
-        mutating func look(_ sight: MapSight, _ lens: MapSight.Lens, _ line: [Int16]) {
-            points.removeAll(keepingCapacity: true)
-            west = .infinity; east = -.infinity; north = .infinity; south = -.infinity; nearest = .infinity
-            let bottom = Double(sight.h) + margin
-            var i = 0
-            while i + 1 < line.count {
-                if let p = lens.see(Double(line[i]), Double(line[i + 1])) {
-                    west = min(west, p.x); east = max(east, p.x); north = min(north, p.y); south = max(south, p.y)
-                    if p.y < bottom && p.far < nearest { nearest = p.far }
-                    points.append(CGPoint(x: p.x, y: p.y))
-                } else {
-                    points.append(nil)
-                }
-                i += 2
-            }
-        }
-
-        func near(_ sight: MapSight) -> Bool {
-            west < Double(sight.w) + margin && east > -margin && north < Double(sight.h) + margin && south > -margin
-        }
-
-        func add(to path: CGMutablePath, close: Bool = false) {
-            var drawing = false
-            for p in points {
-                guard let p = p else {
-                    if !close { drawing = false }
-                    continue
-                }
-                if drawing { path.addLine(to: p) } else { path.move(to: p) }
-                drawing = true
-            }
-            if close && drawing { path.closeSubpath() }
-        }
+    /// Un contexto de mapa de bits con y hacia abajo, del tamaño pedido.
+    static func bitmap(width: Int, height: Int) -> CGContext? {
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        ctx.translateBy(x: 0, y: CGFloat(height))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.interpolationQuality = .medium
+        ctx.setShouldAntialias(true)
+        return ctx
     }
 
-    private static func areas(_ brush: Brush, _ scene: MapScene, _ inks: Inks) {
-        var trace = Trace()
-        for kind in [AreaKind.green, .water] {
+    // MARK: Pinceles
+
+    private static func stroke(_ ctx: CGContext, _ path: CGPath, _ color: CGColor, _ width: CGFloat) {
+        ctx.addPath(path)
+        ctx.setStrokeColor(color)
+        ctx.setLineWidth(width)
+        ctx.strokePath()
+    }
+
+    private static func fillPath(_ ctx: CGContext, _ path: CGPath, _ color: CGColor, evenOdd: Bool = false) {
+        ctx.addPath(path)
+        ctx.setFillColor(color)
+        ctx.fillPath(using: evenOdd ? .evenOdd : .winding)
+    }
+
+    private static func circle(_ ctx: CGContext, _ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ color: CGColor) {
+        ctx.setFillColor(color)
+        ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+    }
+
+    private static func shape(_ p: [CGFloat], close: Bool = true) -> CGPath {
+        let path = CGMutablePath()
+        var i = 0
+        while i + 1 < p.count {
+            if i == 0 { path.move(to: CGPoint(x: p[0], y: p[1])) } else { path.addLine(to: CGPoint(x: p[i], y: p[i + 1])) }
+            i += 2
+        }
+        if close { path.closeSubpath() }
+        return path
+    }
+
+    // MARK: Áreas y ríos
+
+    private static func areas(_ ctx: CGContext, _ scene: MapScene, _ inks: Inks) {
+        for kind in [AreaKind.green, AreaKind.water] {
+            let color = kind == .water ? inks.water : inks.green
             for (key, tile) in scene.tiles {
-                let lens = scene.sight.lens(key)
+                let lens = scene.view.lens(key)
                 for area in tile.areas where area.kind == kind {
-                    guard let outer = area.rings.first else { continue }
-                    trace.look(scene.sight, lens, outer)
-                    if !trace.near(scene.sight) { continue }
+                    guard let first = area.rings.first, near(scene.view, lens, first) else { continue }
                     let path = CGMutablePath()
-                    trace.add(to: path, close: true)
-                    for ring in area.rings.dropFirst() {
-                        trace.look(scene.sight, lens, ring)
-                        trace.add(to: path, close: true)
-                    }
-                    brush.fill(path, kind == .water ? inks.water : inks.green, evenOdd: true)
+                    for ring in area.rings { trace(path, lens, ring, close: true) }
+                    fillPath(ctx, path, color, evenOdd: true)
                 }
             }
         }
         let rivers = CGMutablePath()
         for (key, tile) in scene.tiles {
-            let lens = scene.sight.lens(key)
-            for r in tile.rivers {
-                trace.look(scene.sight, lens, r)
-                if trace.near(scene.sight) { trace.add(to: rivers) }
-            }
+            let lens = scene.view.lens(key)
+            for r in tile.rivers where near(scene.view, lens, r.line) { trace(rivers, lens, r.line) }
         }
-        if !rivers.isEmpty { brush.stroke(rivers, inks.water, 5) }
+        if !rivers.isEmpty { stroke(ctx, rivers, inks.water, riverW) }
     }
 
-    private static func roads(_ brush: Brush, _ scene: MapScene, _ inks: Inks) {
-        let sight = scene.sight
-        let flat = sight.depth == nil
-        // Una sola figura por clase y cercanía: donde se cruzan dos calles, ningún borde queda sobre la otra.
-        var paths = [CGMutablePath?](repeating: nil, count: RoadKind.allCases.count * 2 * bands.count)
-        var trace = Trace()
+    /// Si alguna parte de la línea puede caer en el cuadro: su caja, vista punto por punto, toca la del cuadro.
+    private static func near(_ view: MapViewport, _ lens: MapViewport.Lens, _ line: [Int16]) -> Bool {
+        var west = CGFloat.greatestFiniteMagnitude, east = -CGFloat.greatestFiniteMagnitude
+        var north = CGFloat.greatestFiniteMagnitude, south = -CGFloat.greatestFiniteMagnitude
+        var i = 0
+        while i + 1 < line.count {
+            if lens.see(Double(line[i]), Double(line[i + 1])) {
+                west = min(west, lens.x); east = max(east, lens.x)
+                north = min(north, lens.y); south = max(south, lens.y)
+            }
+            i += 2
+        }
+        return west < CGFloat(view.w) + margin && east > -margin && north < CGFloat(view.h) + margin && south > -margin
+    }
+
+    private static func trace(_ path: CGMutablePath, _ lens: MapViewport.Lens, _ line: [Int16], close: Bool = false) {
+        var drawing = false
+        var i = 0
+        while i + 1 < line.count {
+            defer { i += 2 }
+            if !lens.see(Double(line[i]), Double(line[i + 1])) {
+                if !close { drawing = false }
+                continue
+            }
+            let p = CGPoint(x: lens.x, y: lens.y)
+            if drawing { path.addLine(to: p) } else { path.move(to: p) }
+            drawing = true
+        }
+        if close && drawing { path.closeSubpath() }
+    }
+
+    // MARK: Calles
+
+    private static func roads(_ ctx: CGContext, _ scene: MapScene, _ inks: Inks) {
+        let view = scene.view
+        let kinds = RoadKind.allCases.count
+        // Un trazo por clase y cercanía: donde dos calles se cruzan, ningún borde queda encima de la otra.
+        var paths = [CGMutablePath?](repeating: nil, count: kinds * 2 * bands.count)
+        let flat = view.depth == nil
         for (key, tile) in scene.tiles {
-            let lens = sight.lens(key)
+            let lens = view.lens(key)
             for road in tile.roads {
-                if road.kind == .service && sight.scale < serviceFrom { continue }
-                if road.kind == .street && sight.scale < streetsFrom && !flat { continue }
-                trace.look(sight, lens, road.line)
-                if !trace.near(sight) { continue }
-                let band = bands.firstIndex { trace.nearest <= $0 } ?? bands.count - 1
+                if road.kind == .service && view.scale < serviceFrom { continue }
+                if road.kind == .street && view.scale < streetsFrom && !flat { continue }
+                if !near(view, lens, road.line) { continue }
+                let n = nearest(view, lens, road.line)
+                let band = bands.firstIndex { n <= $0 } ?? (bands.count - 1)
                 let slot = (road.kind.rawValue * 2 + (road.dirt ? 1 : 0)) * bands.count + band
                 let path = paths[slot] ?? CGMutablePath()
                 paths[slot] = path
-                trace.add(to: path)
+                trace(path, lens, road.line)
             }
         }
-        let size: CGFloat = flat ? 0.34 : CGFloat(min(1.25, max(0.55, sight.scale / 0.42)))
-        for edging in [true, false] {
+        let size: CGFloat = flat ? flatW : CGFloat(min(max(view.scale / widthsAt, leastW), mostW))
+        for edge in [true, false] {
             for kind in RoadKind.allCases.reversed() {
                 for dirt in [true, false] {
-                    for band in bands.indices.reversed() {
+                    for band in (0..<bands.count).reversed() {
                         guard let path = paths[(kind.rawValue * 2 + (dirt ? 1 : 0)) * bands.count + band] else { continue }
                         let width = widths[kind.rawValue] * size * thin[band]
-                        let ink: Tint
-                        if edging { ink = inks.edge }
-                        else if dirt { ink = inks.dirt }
-                        else if kind.rawValue <= RoadKind.trunk.rawValue { ink = inks.big }
-                        else if kind.rawValue <= RoadKind.tertiary.rawValue { ink = inks.main }
-                        else { ink = inks.street }
-                        brush.stroke(path, ink, edging ? width + edge : width)
+                        let color: CGColor
+                        if edge { color = inks.edge } else if dirt { color = inks.dirt } else if kind <= .trunk { color = inks.big } else if kind <= .tertiary { color = inks.main } else { color = inks.street }
+                        stroke(ctx, path, color, edge ? width + edgeW : width)
                     }
                 }
             }
         }
     }
 
-    // MARK: Ruta
-
-    private static func route(_ brush: Brush, _ scene: MapScene, _ inks: Inks) {
-        guard let route = scene.route, route.points.count >= 2 else { return }
-        let sight = scene.sight
-        let flat = sight.depth == nil
-        let size: CGFloat = flat ? 0.55 : 1
-        let reach = flat ? route.lengthM : 3_000 / sight.scale
-        if !flat, let behind = stretch(sight, route, scene.gone - 160 / sight.scale, scene.gone) {
-            brush.stroke(behind, inks.gone, routeWidth * 0.8)
+    /// Qué tan lejos está el punto más cercano de la línea en el cuadro.
+    private static func nearest(_ view: MapViewport, _ lens: MapViewport.Lens, _ line: [Int16]) -> CGFloat {
+        var least = CGFloat.greatestFiniteMagnitude
+        let bottom = CGFloat(view.h) + margin
+        var i = 0
+        while i + 1 < line.count {
+            if lens.see(Double(line[i]), Double(line[i + 1])) && lens.y < bottom && lens.far < least { least = lens.far }
+            i += 2
         }
-        if let ahead = stretch(sight, route, scene.gone, scene.gone + reach) {
-            brush.stroke(ahead, inks.routeEdge, (routeWidth + edge * 2) * size)
-            brush.stroke(ahead, inks.route, routeWidth * size)
-        }
-        if let turn = scene.turn { arrow(brush, sight, route, turn) }
-        if let goal = scene.goal, let p = sight.at(goal) { pin(brush, CGFloat(p.x), CGFloat(p.y)) }
+        return least
     }
 
-    /// La ruta de un metro a otro como se ve, o nil si no hay nada.
-    private static func stretch(_ sight: MapSight, _ route: Route, _ from: Double, _ to: Double) -> CGPath? {
-        let a = min(max(from, 0), route.lengthM), b = min(max(to, 0), route.lengthM)
+    // MARK: Ruta
+
+    private static func route(_ ctx: CGContext, _ scene: MapScene, _ inks: Inks) {
+        guard let route = scene.route, route.points.count >= 2 else { return }
+        let view = scene.view
+        let flat = view.depth == nil
+        let size: CGFloat = flat ? flatRoute : 1
+        let reach = flat ? route.metres : aheadPx / view.scale
+        if !flat, let behind = stretch(view, route, scene.gone - behindPx / view.scale, scene.gone) {
+            stroke(ctx, behind, inks.gone, routeW * goneW)
+        }
+        if let ahead = stretch(view, route, scene.gone, scene.gone + reach) {
+            stroke(ctx, ahead, inks.routeEdge, (routeW + edgeW * 2) * size)
+            stroke(ctx, ahead, inks.route, routeW * size)
+        }
+        if let t = scene.turn { arrow(ctx, view, route, t) }
+        if let g = scene.goal, let p = view.at(g) { goal(ctx, p.0, p.1) }
+    }
+
+    /// La ruta de un metro a otro como se ve, o nil si no hay nada de ella.
+    private static func stretch(_ view: MapViewport, _ route: Route, _ from: Double, _ to: Double) -> CGPath? {
+        let a = min(max(from, 0), route.metres)
+        let b = min(max(to, 0), route.metres)
         if b <= a { return nil }
         let path = CGMutablePath()
         var drawing = false
         func point(_ spot: Spot) {
-            guard let p = sight.at(spot) else { drawing = false; return }
-            let at = CGPoint(x: p.x, y: p.y)
-            if drawing { path.addLine(to: at) } else { path.move(to: at) }
+            guard let p = view.at(spot) else { drawing = false; return }
+            let pt = CGPoint(x: p.0, y: p.1)
+            if drawing { path.addLine(to: pt) } else { path.move(to: pt) }
             drawing = true
         }
-        point(route.spot(at: a))
-        let first = route.segment(at: a) + 1, last = route.segment(at: b)
-        if first <= last { for i in first...last where route.cumulative[i] > a && route.cumulative[i] < b { point(route.points[i]) } }
-        point(route.spot(at: b))
-        return path
+        point(route.at(a).0)
+        let sa = route.segment(a), sb = route.segment(b)
+        if sb >= sa + 1 {
+            for i in (sa + 1)...sb where route.cumulative[i] > a && route.cumulative[i] < b { point(route.points[i]) }
+        }
+        point(route.at(b).0)
+        return path.isEmpty ? nil : path
     }
 
     /// La flecha blanca sobre la ruta donde se hace lo próximo.
-    private static func arrow(_ brush: Brush, _ sight: MapSight, _ route: Route, _ at: Double) {
-        let metres = 26 / sight.scale
-        let end = min(at + metres, route.lengthM)
-        guard end - at >= metres / 2, let tip = sight.at(route.spot(at: end)), let back = sight.at(route.spot(at: end - metres / 2)),
-              inside(sight, tip.x, tip.y), let path = stretch(sight, route, at - metres, end) else { return }
-        let size = 1 / tip.far
-        brush.stroke(path, white, CGFloat(5 * size))
-        let angle = atan2(tip.y - back.y, tip.x - back.x)
-        let head = 11 * size
-        var corners: [CGFloat] = []
-        for open in [0, 2.2, -2.2] {
-            corners.append(CGFloat(tip.x + head * cos(angle + open)))
-            corners.append(CGFloat(tip.y + head * sin(angle + open)))
-        }
-        brush.fill(Brush.path(corners, close: true), white)
+    private static func arrow(_ ctx: CGContext, _ view: MapViewport, _ route: Route, _ at: Double) {
+        let metres = arrowPx / view.scale
+        let end = min(at + metres, route.metres)
+        if end - at < metres / 2 { return }
+        guard let tip = view.at(route.at(end).0), let back = view.at(route.at(end - metres / 2).0) else { return }
+        if tip.1 < 0 || tip.1 > CGFloat(view.h) || tip.0 < 0 || tip.0 > CGFloat(view.w) { return }
+        guard let path = stretch(view, route, at - metres, end) else { return }
+        let size = 1 / tip.2
+        stroke(ctx, path, white, arrowW * size)
+        let angle = atan2(tip.1 - back.1, tip.0 - back.0)
+        let head = arrowHead * size
+        let tri = shape([
+            tip.0 + head * cos(angle), tip.1 + head * sin(angle),
+            tip.0 + head * cos(angle + arrowOpen), tip.1 + head * sin(angle + arrowOpen),
+            tip.0 + head * cos(angle - arrowOpen), tip.1 + head * sin(angle - arrowOpen),
+        ])
+        fillPath(ctx, tri, white)
     }
 
-    private static func pin(_ brush: Brush, _ x: CGFloat, _ y: CGFloat) {
-        brush.shape(orange, x - 11, y - 21, x + 11, y - 21, x, y)
-        brush.circle(x, y - 26, 13, orange)
-        brush.circle(x, y - 26, 5.5, white)
+    private static func goal(_ ctx: CGContext, _ x: CGFloat, _ y: CGFloat) {
+        fillPath(ctx, shape([x - 11, y - 21, x + 11, y - 21, x, y]), orange)
+        circle(ctx, x, y - 26, 13, orange)
+        circle(ctx, x, y - 26, 5.5, white)
     }
 
     // MARK: Gasolineras y cámaras
 
-    private static func things(_ brush: Brush, _ scene: MapScene) {
-        let sight = scene.sight
-        if sight.depth != nil && sight.scale > streetsFrom {
+    private static func things(_ ctx: CGContext, _ scene: MapScene) {
+        let view = scene.view
+        if view.depth != nil && view.scale > streetsFrom {
             for (key, tile) in scene.tiles {
-                let lens = sight.lens(key)
-                for f in tile.fuel where MapTile.inside(f.x, f.y) {
-                    if let p = lens.see(Double(f.x), Double(f.y)), inside(sight, p.x, p.y) { pump(brush, CGFloat(p.x), CGFloat(p.y), CGFloat(1 / p.far)) }
+                let lens = view.lens(key)
+                for f in tile.fuel where Int(f.x) >= 0 && Int(f.x) < MapTile.extent && Int(f.y) >= 0 && Int(f.y) < MapTile.extent {
+                    if lens.see(Double(f.x), Double(f.y)) && inside(view, lens.x, lens.y) { pump(ctx, lens.x, lens.y, 1 / lens.far) }
                 }
             }
         }
         for camera in scene.cameras {
-            if let p = sight.at(camera), inside(sight, p.x, p.y) { lens(brush, CGFloat(p.x), CGFloat(p.y)) }
+            if let p = view.at(camera), inside(view, p.0, p.1) { cameraMark(ctx, p.0, p.1) }
         }
     }
 
-    private static func inside(_ sight: MapSight, _ x: Double, _ y: Double) -> Bool {
-        x >= 0 && x <= Double(sight.w) && y >= 0 && y <= Double(sight.h)
+    private static func inside(_ view: MapViewport, _ x: CGFloat, _ y: CGFloat) -> Bool {
+        x >= 0 && x <= CGFloat(view.w) && y >= 0 && y <= CGFloat(view.h)
     }
 
-    private static func pump(_ brush: Brush, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat) {
-        brush.ctx.saveGState()
-        brush.ctx.translateBy(x: x, y: y)
-        brush.ctx.scaleBy(x: size, y: size)
-        brush.round(CGRect(x: -10, y: -10, width: 20, height: 20), 5, fuel)
-        brush.fill(CGRect(x: -5.5, y: -6, width: 7.5, height: 12.5), white)
-        brush.fill(CGRect(x: -3.8, y: -4, width: 4.1, height: 3.2), fuel)
-        brush.line(white, 1.8, 2, 1, 5, 1, 5, -3, 3.5, -5)
-        brush.ctx.restoreGState()
+    private static func pump(_ ctx: CGContext, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat) {
+        ctx.saveGState()
+        ctx.translateBy(x: x, y: y)
+        ctx.scaleBy(x: size, y: size)
+        fillPath(ctx, CGPath(roundedRect: CGRect(x: -10, y: -10, width: 20, height: 20), cornerWidth: 5, cornerHeight: 5, transform: nil), fuelInk)
+        ctx.setFillColor(white)
+        ctx.fill(CGRect(x: -5.5, y: -6, width: 7.5, height: 12.5))
+        ctx.setFillColor(fuelInk)
+        ctx.fill(CGRect(x: -3.8, y: -4, width: 4.1, height: 3.2))
+        stroke(ctx, shape([2, 1, 5, 1, 5, -3, 3.5, -5], close: false), white, 1.8)
+        ctx.restoreGState()
     }
 
-    private static func lens(_ brush: Brush, _ x: CGFloat, _ y: CGFloat) {
-        brush.circle(x, y, 13, white)
-        brush.circle(x, y, 11, red)
-        brush.round(CGRect(x: x - 6.5, y: y - 4, width: 13, height: 9), 1.6, white)
-        brush.circle(x, y + 0.5, 2.6, red)
+    /// El aviso de una cámara de velocidad: un círculo rojo con una cámara blanca.
+    static func cameraMark(_ ctx: CGContext, _ x: CGFloat, _ y: CGFloat) {
+        circle(ctx, x, y, 13, white)
+        circle(ctx, x, y, 11, red)
+        fillPath(ctx, CGPath(roundedRect: CGRect(x: x - 6.5, y: y - 4, width: 13, height: 9), cornerWidth: 1.6, cornerHeight: 1.6, transform: nil), white)
+        circle(ctx, x, y + 0.5, 2.6, red)
     }
 
     // MARK: Nombres
 
-    private static let nameSize: CGFloat = 16
-    private static let footUp: CGFloat = 22, footX: CGFloat = 96, footHalf: CGFloat = 56
-
-    private static func names(_ brush: Brush, _ scene: MapScene, _ inks: Inks) {
-        let sight = scene.sight
-        let w = CGFloat(sight.w), h = CGFloat(sight.h), cx = CGFloat(sight.cx), cy = CGFloat(sight.cy)
-        var used = scene.taken
-        if scene.rider { used.append(CGRect(x: cx - 24, y: cy - 30, width: 48, height: 54)) }
-        if !scene.left.isEmpty { used.append(CGRect(x: footX - footHalf, y: h - footUp - 26, width: 2 * footHalf, height: footUp + 26)) }
-        if !scene.right.isEmpty { used.append(CGRect(x: w - footX - footHalf, y: h - footUp - 26, width: 2 * footHalf, height: footUp + 26)) }
-        if !scene.foot.isEmpty { used.append(CGRect(x: cx - footX, y: h - 24, width: 2 * footX, height: 24)) }
-        places(brush, scene, inks, &used)
-        if sight.depth == nil || sight.scale < streetsFrom / 2 { return }
-
-        struct Found { let name: RoadName; let x, y, dx, dy, away: Double }
-        var seen: [Found] = []
+    private static func names(_ ctx: CGContext, _ scene: MapScene, _ inks: Inks) {
+        let view = scene.view
+        let w = CGFloat(view.w), h = CGFloat(view.h)
+        var used: [CGRect] = []
+        if let t = scene.taken { used.append(t) }
+        if scene.rider { used.append(CGRect(x: view.cx - 24, y: view.cy - 30, width: 48, height: 54)) }
+        if !scene.left.isEmpty { used.append(CGRect(x: footX - footHalf, y: h - footUp - 26, width: footHalf * 2, height: footUp + 26)) }
+        if !scene.right.isEmpty { used.append(CGRect(x: w - footX - footHalf, y: h - footUp - 26, width: footHalf * 2, height: footUp + 26)) }
+        if !scene.foot.isEmpty { used.append(CGRect(x: view.cx - footX, y: h - 24, width: footX * 2, height: 24)) }
+        places(ctx, scene, inks, &used)
+        if view.depth == nil || view.scale < streetsFrom / 2 { return }
+        var seen: [(RoadName, CGFloat, CGFloat, CGFloat, CGFloat)] = []
         for (key, tile) in scene.tiles {
-            let lens = sight.lens(key)
+            let lens = view.lens(key)
             for n in tile.names {
-                if n.kind == .service || n.kind == .street && sight.scale < streetsFrom * 2 || !MapTile.inside(n.x, n.y) { continue }
-                guard let p = lens.see(Double(n.x), Double(n.y)), inside(sight, p.x, p.y), p.far <= 1.5,
-                      let q = lens.see(Double(n.x) + Double(n.dx) * 0.06, Double(n.y) + Double(n.dy) * 0.06) else { continue }
-                seen.append(Found(name: n, x: p.x, y: p.y, dx: q.x - p.x, dy: q.y - p.y, away: abs(p.x - sight.cx) + abs(p.y - 150)))
+                if n.kind == .service || (n.kind == .street && view.scale < streetsFrom * 2) { continue }
+                guard Int(n.x) >= 0 && Int(n.x) < MapTile.extent && Int(n.y) >= 0 && Int(n.y) < MapTile.extent,
+                      lens.see(Double(n.x), Double(n.y)) else { continue }
+                let x = lens.x, y = lens.y
+                if !inside(view, x, y) || lens.far > namesFar { continue }
+                if lens.see(Double(n.x) + Double(n.dx) * unit / whole, Double(n.y) + Double(n.dy) * unit / whole) {
+                    seen.append((n, x, y, lens.x - x, lens.y - y))
+                }
             }
         }
-        // Primero las vías grandes; de una calle, el nombre más cercano a la mitad de la vía por delante.
-        seen.sort { $0.name.kind.rawValue != $1.name.kind.rawValue ? $0.name.kind.rawValue < $1.name.kind.rawValue : $0.away < $1.away }
+        // Las vías grandes primero, y de una calle el nombre más cerca del medio de la vía de adelante.
+        seen.sort { a, b in
+            if a.0.kind != b.0.kind { return a.0.kind < b.0.kind }
+            return abs(a.1 - view.cx) + abs(a.2 - aimY) < abs(b.1 - view.cx) + abs(b.2 - aimY)
+        }
         var written = Set<String>()
-        for f in seen {
-            if written.count >= 6 { break }
-            if written.contains(f.name.name) { continue }
-            var angle = atan2(f.dy, f.dx)
+        for (name, x, y, dx, dy) in seen {
+            if written.count >= namesMost { break }
+            if written.contains(name.name) { continue }
+            let wide = Letters.width(name.name, .bold, nameSize)
+            var angle = atan2(dy, dx)
             if angle > .pi / 2 { angle -= .pi } else if angle < -.pi / 2 { angle += .pi }
-            let x = CGFloat(f.x), y = CGFloat(f.y)
-            let box = turned(x, y, Brush.width(f.name.name, nameSize), nameSize, CGFloat(angle))
-            if !shown(sight, box) || used.contains(where: { $0.intersects(box) }) { continue }
-            used.append(box)
-            written.insert(f.name.name)
-            brush.ctx.saveGState()
-            brush.ctx.translateBy(x: x, y: y)
-            brush.ctx.rotate(by: CGFloat(angle))
-            brush.text(f.name.name, 0, nameSize * 0.36, nameSize, inks.words, halo: inks.halo)
-            brush.ctx.restoreGState()
+            let b = box(x, y, wide, nameSize, angle)
+            if !shown(view, b) || used.contains(where: { $0.intersects(b) }) { continue }
+            used.append(b)
+            written.insert(name.name)
+            ctx.saveGState()
+            ctx.translateBy(x: x, y: y)
+            ctx.rotate(by: angle)
+            Letters.draw(ctx, name.name, x: 0, y: nameSize * base, size: nameSize, color: inks.words, halo: inks.halo)
+            ctx.restoreGState()
         }
     }
 
-    private static func places(_ brush: Brush, _ scene: MapScene, _ inks: Inks, _ used: inout [CGRect]) {
-        let sight = scene.sight
+    private static func places(_ ctx: CGContext, _ scene: MapScene, _ inks: Inks, _ used: inout [CGRect]) {
+        let view = scene.view
         var seen: [(PlaceName, CGFloat, CGFloat)] = []
         for (key, tile) in scene.tiles {
-            let lens = sight.lens(key)
-            for p in tile.places where !p.name.isEmpty && MapTile.inside(p.x, p.y) {
-                if sight.scale > streetsFrom * 2 ? p.kind == .city : p.kind == .suburb { continue }
-                if let at = lens.see(Double(p.x), Double(p.y)), inside(sight, at.x, at.y) { seen.append((p, CGFloat(at.x), CGFloat(at.y))) }
+            let lens = view.lens(key)
+            for p in tile.places {
+                let wanted = view.scale > streetsFrom * 2 ? p.kind != .city : p.kind != .suburb
+                guard wanted, !p.name.isEmpty, Int(p.x) >= 0 && Int(p.x) < MapTile.extent && Int(p.y) >= 0 && Int(p.y) < MapTile.extent else { continue }
+                if lens.see(Double(p.x), Double(p.y)) && inside(view, lens.x, lens.y) { seen.append((p, lens.x, lens.y)) }
             }
         }
-        seen.sort { $0.0.kind.rawValue < $1.0.kind.rawValue }
         var written = 0
-        for (place, x, y) in seen {
-            if written >= 6 { break }
-            let size: CGFloat = place.kind == .suburb ? nameSize : 20
-            let box = turned(x, y, Brush.width(place.name, size), size, 0)
-            if !shown(sight, box) || used.contains(where: { $0.intersects(box) }) { continue }
-            used.append(box)
+        for (place, x, y) in seen.sorted(by: { $0.0.kind < $1.0.kind }) {
+            if written >= placesMost { break }
+            let size = place.kind == .suburb ? nameSize : placeSize
+            let b = box(x, y, Letters.width(place.name, .bold, size), size, 0)
+            if !shown(view, b) || used.contains(where: { $0.intersects(b) }) { continue }
+            used.append(b)
             written += 1
-            brush.text(place.name, x, y + size * 0.36, size, inks.words, halo: inks.halo)
+            Letters.draw(ctx, place.name, x: x, y: y + size * base, size: size, color: inks.words, halo: inks.halo)
         }
     }
 
-    /// La caja de un texto girado.
-    private static func turned(_ x: CGFloat, _ y: CGFloat, _ wide: CGFloat, _ high: CGFloat, _ angle: CGFloat) -> CGRect {
+    /// La caja de un texto de `wide` por `high` girado `angle`.
+    private static func box(_ x: CGFloat, _ y: CGFloat, _ wide: CGFloat, _ high: CGFloat, _ angle: CGFloat) -> CGRect {
         let w = (abs(cos(angle)) * wide + abs(sin(angle)) * high) / 2 + 3
         let h = (abs(sin(angle)) * wide + abs(cos(angle)) * high) / 2 + 3
         return CGRect(x: x - w, y: y - h, width: 2 * w, height: 2 * h)
     }
 
-    /// Si la caja se ve entera; en el tablero, dentro de su vidrio redondo.
-    private static func shown(_ sight: MapSight, _ box: CGRect) -> Bool {
-        if box.minX < 0 || box.maxX > CGFloat(sight.w) { return false }
-        if sight.depth == nil { return true }
-        let r = CGFloat(sight.w) / 2
-        return [box.minX, box.maxX].allSatisfy { hypot($0 - r, box.minY - r) < r }
+    /// Si toda la caja está en el cuadro; en el tablero, dentro de su vidrio redondo.
+    private static func shown(_ view: MapViewport, _ b: CGRect) -> Bool {
+        if b.minX < 0 || b.maxX > CGFloat(view.w) { return false }
+        if view.depth == nil { return true }
+        let r = CGFloat(view.w) / 2
+        return [b.minX, b.maxX].allSatisfy { hypot($0 - r, b.minY - r) < r }
     }
 
     // MARK: Motociclista y pie
 
-    private static func rider(_ brush: Brush, _ x: CGFloat, _ y: CGFloat) {
-        let whole = Brush.path([x, y - 25, x + 20, y + 19, x, y + 9, x - 20, y + 19], close: true)
-        brush.stroke(whole, white, 7)
-        brush.fill(whole, orange)
-        brush.shape(orangeDark, x, y - 25, x, y + 9, x - 20, y + 19)
+    /// La flecha naranja del motociclista, con borde blanco.
+    static func rider(_ ctx: CGContext, _ x: CGFloat, _ y: CGFloat) {
+        let p = shape([x, y - 25, x + 20, y + 19, x, y + 9, x - 20, y + 19])
+        stroke(ctx, p, white, 7)
+        fillPath(ctx, p, orange)
+        fillPath(ctx, shape([x, y - 25, x, y + 9, x - 20, y + 19]), orangeDark)
     }
 
-    /// La hora de llegada, lo que falta y de quién es el mapa.
-    private static func feet(_ brush: Brush, _ scene: MapScene, _ inks: Inks) {
-        let w = CGFloat(scene.sight.w), h = CGFloat(scene.sight.h)
-        let y = h - footUp
-        for (text, x) in [(scene.left, footX), (scene.right, w - footX)] where !text.isEmpty {
-            let half = Brush.width(text, 23) / 2 + 13
-            brush.round(CGRect(x: x - half, y: y - 24, width: 2 * half, height: 33), 16.5, inks.plate)
-            brush.text(text, x, y, 23, inks.words)
+    /// La hora de llegada, la distancia que falta y de quién es el mapa, al pie del vidrio.
+    private static func feet(_ ctx: CGContext, _ scene: MapScene, _ inks: Inks) {
+        let y = CGFloat(scene.view.h) - footUp
+        for (text, x) in [(scene.left, footX), (scene.right, CGFloat(scene.view.w) - footX)] where !text.isEmpty {
+            let half = Letters.width(text, .bold, footSize) / 2 + 13
+            fillPath(ctx, CGPath(roundedRect: CGRect(x: x - half, y: y - 24, width: half * 2, height: 33), cornerWidth: 16.5, cornerHeight: 16.5, transform: nil), inks.plate)
+            Letters.draw(ctx, text, x: x, y: y, size: footSize, color: inks.words)
         }
-        if !scene.foot.isEmpty { brush.text(scene.foot, w / 2, h - 8, 13, inks.words, halo: inks.halo) }
+        if !scene.foot.isEmpty {
+            Letters.draw(ctx, scene.foot, x: CGFloat(scene.view.w) / 2, y: CGFloat(scene.view.h) - 8, size: 13, color: inks.words, halo: inks.halo)
+        }
     }
 }

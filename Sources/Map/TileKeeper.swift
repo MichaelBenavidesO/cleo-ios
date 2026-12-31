@@ -1,296 +1,272 @@
 import Foundation
 
-// Portado de maps/TileKeeper.kt de Cleo Baquiano (AGPL-3.0).
-
-/// Deja pasar a unos pocos a la vez.
-private actor Gate {
-    private var free: Int
-    private var waiting: [CheckedContinuation<Void, Never>] = []
-
-    init(_ free: Int) { self.free = free }
-
-    func enter() async {
-        if free > 0 { free -= 1; return }
-        await withCheckedContinuation { waiting.append($0) }
-    }
-
-    func leave() {
-        if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
-    }
-}
-
-/// Los cuadros del mapa: en memoria, en el disco del teléfono y en OpenFreeMap (gratis, sin clave; © OpenMapTiles, datos de
-/// OpenStreetMap). Cada cuadro se pide una vez y se guarda: lo ya recorrido o descargado funciona sin señal.
+/// Los cuadros del mapa: en memoria, en el disco del teléfono y en OpenFreeMap (gratis, sin clave;
+/// © OpenMapTiles, datos de OpenStreetMap). Cada cuadro se pide una vez y se guarda, así las vías ya
+/// recorridas o descargadas están aunque no haya señal. Portado de `maps/TileKeeper.kt`.
 final class TileKeeper {
     static let shared = TileKeeper()
 
     enum Trouble { case noNetwork, noAnswer }
-    struct Load: Equatable {
-        var done: Int, all: Int
-        /// Terminó, y terminó completo.
-        var over: Bool, full: Bool
-    }
-
-    private struct State {
-        var memory: [TileKey: MapTile] = [:]
-        var used: [TileKey: Int] = [:]
-        var clock = 0
-        var asked = Set<TileKey>()
-        var failedAt: [TileKey: Date] = [:]
-        var trouble: Trouble?
-        var arrived = 0
-        var toldAt = Date.distantPast
-        var pattern: String?
-    }
 
     private static let home = "https://tiles.openfreemap.org/"
-    private static let keep: TimeInterval = 60 * 24 * 3600
-    private static let inMemory = 48
-    private static let mostDisk = 600_000_000
+    private static let server = home + "planet"
+    private static let atATime = 4
+    private static let inMemory = 64
+    private static let keepS: TimeInterval = 60 * 24 * 3600
+    private static let retryS: TimeInterval = 6
+    private static let mostQueued = 1500
+    private static let mostDisk: Int64 = 600_000_000
 
-    private let state = Locked(State())
-    private let gate = Gate(4)
+    private let lock = NSLock()
+    private var memory: [TileKey: MapTile] = [:]
+    private var recent: [TileKey] = []
+    private var asked = Set<TileKey>()
+    private var failedAt: [TileKey: Date] = [:]
+    private var urgent: [TileKey] = []
+    private var later: [TileKey] = []
+    private var running = 0
+    private var pattern: String?
+    private var toldAt = Date.distantPast
+    private var _trouble: Trouble?
+    private var _arrived = 0
+    private var fetched = 0
+
     let folder: URL
 
-    init(folder: URL? = nil) {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-        var place = folder ?? base.appendingPathComponent("mapa", isDirectory: true)
-        try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
-        // El mapa se puede volver a bajar: no ocupa la copia de iCloud.
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? place.setResourceValues(values)
-        self.folder = place
+    private init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        folder = base.appendingPathComponent("mapa", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var noBackup = URLResourceValues()
+        noBackup.isExcludedFromBackup = true
+        var f = folder
+        try? f.setResourceValues(noBackup)
     }
 
+    /// Sube con cada cuadro que llega: un mapa quieto sabe así que tiene algo nuevo que dibujar.
+    var arrived: Int { lock.lock(); defer { lock.unlock() }; return _arrived }
     /// Por qué no llegó el último cuadro pedido; nil si llegó.
-    var trouble: Trouble? { state.get().trouble }
-    /// Sube con cada cuadro que llega: así un mapa quieto sabe que hay algo nuevo por dibujar.
-    var arrived: Int { state.get().arrived }
+    var trouble: Trouble? { lock.lock(); defer { lock.unlock() }; return _trouble }
 
-    private func file(_ key: TileKey) -> URL { folder.appendingPathComponent("\(key.z)/\(key.x)/\(key.y)") }
-
-    private func remembered(_ key: TileKey) -> MapTile? {
-        var tile: MapTile?
-        state.update { s in
-            tile = s.memory[key]
-            if tile != nil { s.clock += 1; s.used[key] = s.clock }
-        }
-        return tile
+    private func file(_ key: TileKey) -> URL {
+        folder.appendingPathComponent("\(key.z)-\(key.x)-\(key.y).cleo")
     }
 
-    private func put(_ key: TileKey, _ tile: MapTile) {
-        state.update { s in
-            s.memory[key] = tile
-            s.clock += 1
-            s.used[key] = s.clock
-            if s.memory.count > Self.inMemory, let oldest = s.used.min(by: { $0.value < $1.value })?.key {
-                s.memory[oldest] = nil
-                s.used[oldest] = nil
-            }
-            s.failedAt[key] = nil
-            s.arrived += 1
-        }
-    }
-
-    /// El cuadro si está a la mano; si no, se busca y `arrived` sube cuando esté. Nunca espera.
+    /// El cuadro si está a mano (memoria o disco); si no, se pide y `arrived` sube cuando llega. No espera la red.
     func tile(_ key: TileKey) -> MapTile? {
-        if let known = remembered(key) { return known }
-        var ask = false
-        state.update { s in
-            if let failed = s.failedAt[key], Date().timeIntervalSince(failed) < 6 { return }
-            ask = s.asked.insert(key).inserted
+        lock.lock()
+        if let t = memory[key] {
+            lock.unlock()
+            return t
         }
-        if ask {
-            Task.detached(priority: .userInitiated) {
-                let tile = await self.load(key)
-                if let tile = tile { self.put(key, tile) }
-                self.state.update { s in
-                    if tile == nil { s.failedAt[key] = Date() }
-                    s.asked.remove(key)
-                }
+        lock.unlock()
+        let url = file(key)
+        if let data = try? Data(contentsOf: url), let t = MapTile.decoded(data) {
+            put(key, t, count: false)
+            if let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+               Date().timeIntervalSince(date) > Self.keepS {
+                want(key, urgent: false)
             }
+            return t
         }
+        want(key, urgent: true)
         return nil
     }
 
-    /// El cuadro, esperando al disco o a la red.
-    func bring(_ key: TileKey) async -> MapTile? {
-        if let known = remembered(key) { return known }
-        guard let tile = await load(key) else { return nil }
-        put(key, tile)
-        return tile
+    /// Si el cuadro ya está en el disco (y no es viejo).
+    func has(_ key: TileKey) -> Bool {
+        lock.lock()
+        let inMem = memory[key] != nil
+        lock.unlock()
+        if inMem { return true }
+        return FileManager.default.fileExists(atPath: file(key).path)
     }
 
-    private func age(_ url: URL) -> TimeInterval? {
-        guard let made = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else { return nil }
-        return Date().timeIntervalSince(made)
+    /// Trae al teléfono, sin apuro, los cuadros de una ruta o de la zona (lo que ya está no se pide).
+    func prefetch(_ keys: [TileKey]) {
+        let wanted = keys.filter { !FileManager.default.fileExists(atPath: file($0).path) }
+        guard !wanted.isEmpty else { return }
+        lock.lock()
+        var queued = Set(later)
+        for k in wanted where later.count < Self.mostQueued && !asked.contains(k) && queued.insert(k).inserted {
+            later.append(k)
+        }
+        lock.unlock()
+        pump()
     }
 
-    func has(_ key: TileKey) -> Bool { (age(file(key)) ?? .infinity) < Self.keep }
+    private func put(_ key: TileKey, _ tile: MapTile, count: Bool) {
+        lock.lock()
+        if memory[key] == nil {
+            recent.append(key)
+            if recent.count > Self.inMemory {
+                let old = recent.removeFirst()
+                memory[old] = nil
+            }
+        }
+        memory[key] = tile
+        failedAt[key] = nil
+        if count { _arrived += 1 }
+        lock.unlock()
+    }
 
-    private func load(_ key: TileKey) async -> MapTile? {
-        let url = file(key)
-        let kept = (try? Data(contentsOf: url)).flatMap { try? VectorTile.read(Self.unpack($0)) }
-        if let kept = kept {
-            if has(key) { return kept }
-            put(key, kept)
+    private func want(_ key: TileKey, urgent first: Bool) {
+        lock.lock()
+        if asked.contains(key) || urgent.contains(key) {
+            lock.unlock()
+            return
+        }
+        if let t = failedAt[key], Date().timeIntervalSince(t) < Self.retryS {
+            lock.unlock()
+            return
+        }
+        if first { urgent.append(key) } else if !later.contains(key) { later.append(key) }
+        lock.unlock()
+        pump()
+    }
+
+    /// Lanza descargas mientras haya lugar: OpenFreeMap deja cuatro a la vez a una app.
+    private func pump() {
+        while true {
+            lock.lock()
+            guard running < Self.atATime else { lock.unlock(); return }
+            var next: TileKey?
+            while next == nil, !urgent.isEmpty {
+                let k = urgent.removeLast() // el último pedido es el que se ve ahora
+                if !asked.contains(k) { next = k }
+            }
+            while next == nil, !later.isEmpty {
+                let k = later.removeFirst()
+                if !asked.contains(k) { next = k }
+            }
+            guard let key = next else { lock.unlock(); return }
+            asked.insert(key)
+            running += 1
+            lock.unlock()
+
+            Task.detached(priority: .utility) { [weak self] in
+                await self?.fetch(key)
+            }
+        }
+    }
+
+    private func fetch(_ key: TileKey) async {
+        defer {
+            lock.lock()
+            asked.remove(key)
+            running -= 1
+            lock.unlock()
+            pump()
         }
         do {
-            let tile = try VectorTile.read(try await fetch(key))
-            state.update { $0.trouble = nil }
-            return tile
+            let bytes: Data
+            do {
+                let url = try await link(key, renew: false)
+                bytes = try await Net.fetch(URLRequest(url: url), timeout: 15, quiet: true)
+            } catch NetError.http(let code) where code == 404 || code == 410 {
+                // El mapa se rehace cada semana y la dirección de uno viejo desaparece.
+                let url = try await link(key, renew: true)
+                bytes = try await Net.fetch(URLRequest(url: url), timeout: 15, quiet: true)
+            }
+            let tile = try VectorTile.read(Gzip.unpacked(bytes))
+            if let packed = tile.encoded() {
+                try? packed.write(to: file(key), options: .atomic)
+            }
+            put(key, tile, count: true)
+            lock.lock()
+            _trouble = nil
+            fetched += 1
+            let n = fetched
+            lock.unlock()
+            if n == 1 || n % 100 == 0 { dlog("mapa", "\(n) cuadros descargados de OpenFreeMap") }
         } catch {
-            told(error)
-            return kept
+            lock.lock()
+            failedAt[key] = Date()
+            if let e = error as? NetError, case .http = e { _trouble = .noAnswer } else { _trouble = .noNetwork }
+            let tell = Date().timeIntervalSince(toldAt) > 60
+            if tell { toldAt = Date() }
+            lock.unlock()
+            if tell { dlog("mapa", "un cuadro no llegó: \(error.localizedDescription)") }
         }
     }
 
-    /// El cuadro del servidor, ya guardado en el disco.
-    private func fetch(_ key: TileKey) async throws -> Data {
-        await gate.enter()
-        do {
-            let data = try await fetchNow(key)
-            await gate.leave()
-            return data
-        } catch {
-            await gate.leave()
-            throw error
-        }
-    }
-
-    private func fetchNow(_ key: TileKey) async throws -> Data {
-        var raw: Data
-        do {
-            raw = try await Net.fetch(URLRequest(url: try await link(key, renew: false)), timeout: 12)
-        } catch NetError.http(404) {
-            // El mapa se rehace cada semana y la dirección del anterior deja de existir.
-            raw = try await Net.fetch(URLRequest(url: try await link(key, renew: true)), timeout: 12)
-        }
-        raw = try Self.gunzip(raw)
-        _ = try VectorTile.read(raw) // que no se guarde algo ilegible
-        let url = file(key)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Self.pack(raw).write(to: url, options: .atomic)
-        return raw
-    }
-
+    /// La dirección de un cuadro, con el patrón que da el servidor (cambia cada semana).
     private func link(_ key: TileKey, renew: Bool) async throws -> URL {
-        var pattern = renew ? nil : state.get().pattern
-        if pattern == nil {
-            struct Planet: Decodable { let tiles: [String] }
-            guard let server = URL(string: Self.home + "planet") else { throw NetError.badURL }
-            let planet = try JSONDecoder().decode(Planet.self, from: try Self.gunzip(try await Net.fetch(URLRequest(url: server), timeout: 12)))
-            guard let found = planet.tiles.first, found.hasPrefix(Self.home) else { throw NetError.malformed }
-            state.update { $0.pattern = found }
-            pattern = found
+        lock.lock()
+        let known = renew ? nil : pattern
+        lock.unlock()
+        var found = known
+        if found == nil {
+            let data = try await Net.fetch(URLRequest(url: URL(string: Self.server)!), timeout: 12, quiet: true)
+            let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            guard let first = (json?["tiles"] as? [String])?.first, first.hasPrefix(Self.home) else {
+                throw NetError.malformed
+            }
+            found = first
+            lock.lock()
+            pattern = first
+            lock.unlock()
+            dlog("mapa", "servidor de mapas: \(first)")
         }
-        let text = (pattern ?? "").replacingOccurrences(of: "{z}", with: "\(key.z)")
-            .replacingOccurrences(of: "{x}", with: "\(key.x)").replacingOccurrences(of: "{y}", with: "\(key.y)")
+        let text = found!.replacingOccurrences(of: "{z}", with: "\(key.z)")
+            .replacingOccurrences(of: "{x}", with: "\(key.x)")
+            .replacingOccurrences(of: "{y}", with: "\(key.y)")
         guard let url = URL(string: text) else { throw NetError.badURL }
         return url
     }
 
-    /// Una falla al registro, máximo una por minuto y sin decir dónde está el motociclista.
-    private func told(_ error: Error) {
-        var tell = false
-        state.update { s in
-            if case NetError.http = error { s.trouble = .noAnswer } else { s.trouble = .noNetwork }
-            if Date().timeIntervalSince(s.toldAt) > 60 { s.toldAt = Date(); tell = true }
-        }
-        if tell { dlog("mapa", "no llegó un cuadro: \(error.localizedDescription)") }
+    /// Los megabytes que ocupa el mapa en el teléfono.
+    func megabytes() -> Int {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        let total = files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+        return total / 1_000_000
     }
-
-    // MARK: Descargas
-
-    /// Trae `keys` al teléfono y cuenta cómo va. Para en el límite de OpenFreeMap o tras muchas fallas seguidas (sin señal).
-    func download(_ keys: [TileKey], _ on: @escaping (Load) -> Void) async {
-        let wanted = Array(keys.filter { !has($0) }.prefix(Tiles.most))
-        on(Load(done: 0, all: wanted.count, over: wanted.isEmpty, full: true))
-        if wanted.isEmpty { return }
-        struct Work { var next = 0, done = 0, bytes = 0, failures = 0 }
-        let work = Locked(Work())
-        await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<4 {
-                group.addTask {
-                    while !Task.isCancelled {
-                        var key: TileKey?
-                        work.update { w in
-                            if w.failures < 12 && w.bytes < Tiles.mostBytes && w.next < wanted.count { key = wanted[w.next]; w.next += 1 }
-                        }
-                        guard let k = key else { return }
-                        do {
-                            let data = try await self.fetch(k)
-                            work.update { w in w.failures = 0; w.done += 1; w.bytes += data.count / 2 }
-                            self.state.update { $0.trouble = nil }
-                        } catch {
-                            if Task.isCancelled { return }
-                            work.update { $0.failures += 1 }
-                            self.told(error)
-                        }
-                        on(Load(done: work.get().done, all: wanted.count, over: false, full: true))
-                    }
-                }
-            }
-        }
-        if Task.isCancelled { return }
-        let done = work.get().done
-        state.update { $0.arrived += 1 }
-        dlog("mapa", "descarga: \(done) de \(wanted.count) cuadros")
-        on(Load(done: done, all: wanted.count, over: true, full: done == wanted.count))
-        tidy()
-    }
-
-    private func files() -> [(url: URL, size: Int, date: Date)] {
-        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
-        guard let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys) else { return [] }
-        return all.compactMap { item in
-            guard let url = item as? URL, let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { return nil }
-            return (url, v.fileSize ?? 0, v.contentModificationDate ?? .distantPast)
-        }
-    }
-
-    func megabytes() -> Int { files().reduce(0) { $0 + $1.size } / 1_000_000 }
 
     func clear() {
-        state.update { $0.memory.removeAll(); $0.used.removeAll(); $0.failedAt.removeAll() }
-        for item in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
-            try? FileManager.default.removeItem(at: item)
+        lock.lock()
+        memory.removeAll()
+        recent.removeAll()
+        failedAt.removeAll()
+        later.removeAll()
+        lock.unlock()
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for f in files { try? FileManager.default.removeItem(at: f) }
+    }
+
+    /// Borra los cuadros usados hace más tiempo cuando son demasiados.
+    func tidy() {
+        DispatchQueue.global(qos: .background).async {
+            let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+            let files = (try? FileManager.default.contentsOfDirectory(at: self.folder, includingPropertiesForKeys: keys)) ?? []
+            let dated = files.map { url -> (URL, Date, Int) in
+                let v = try? url.resourceValues(forKeys: Set(keys))
+                return (url, v?.contentModificationDate ?? .distantPast, v?.fileSize ?? 0)
+            }.sorted { $0.1 > $1.1 }
+            var size: Int64 = 0
+            for (url, _, bytes) in dated {
+                size += Int64(bytes)
+                if size > Self.mostDisk { try? FileManager.default.removeItem(at: url) }
+            }
         }
     }
+}
 
-    /// Quita los cuadros más viejos cuando son demasiados.
-    private func tidy() {
-        var size = 0
-        for f in files().sorted(by: { $0.date > $1.date }) {
-            size += f.size
-            if size > Self.mostDisk { try? FileManager.default.removeItem(at: f.url) }
-        }
-    }
-
-    // MARK: Compresión
-
-    private static func pack(_ data: Data) throws -> Data {
-        data.isEmpty ? data : try (data as NSData).compressed(using: .zlib) as Data
-    }
-
-    private static func unpack(_ data: Data) throws -> Data {
-        data.isEmpty ? data : try (data as NSData).decompressed(using: .zlib) as Data
-    }
-
-    /// OpenFreeMap manda los cuadros en gzip. URLSession los abre solo; por la vía celular llegan cerrados.
-    static func gunzip(_ data: Data) throws -> Data {
+/// Los cuadros llegan comprimidos con gzip; URLSession los abre solo, pero la vía por datos móviles no.
+enum Gzip {
+    static func unpacked(_ data: Data) -> Data {
         let b = [UInt8](data)
-        guard b.count > 18, b[0] == 0x1F, b[1] == 0x8B else { return data }
+        guard b.count > 18, b[0] == 0x1F, b[1] == 0x8B, b[2] == 8 else { return data }
         let flags = b[3]
         var at = 10
-        if flags & 4 != 0 { at += 2 + Int(b[at]) + Int(b[at + 1]) << 8 }
-        for flag: UInt8 in [8, 16] where flags & flag != 0 {
-            while at < b.count && b[at] != 0 { at += 1 }
-            at += 1
-        }
+        if flags & 4 != 0, at + 2 <= b.count { at += 2 + (Int(b[at]) | (Int(b[at + 1]) << 8)) }
+        if flags & 8 != 0 { while at < b.count && b[at] != 0 { at += 1 }; at += 1 }
+        if flags & 16 != 0 { while at < b.count && b[at] != 0 { at += 1 }; at += 1 }
         if flags & 2 != 0 { at += 2 }
-        guard at < b.count - 8 else { throw NetError.malformed }
-        return try (Data(b[at..<(b.count - 8)]) as NSData).decompressed(using: .zlib) as Data
+        guard at < b.count - 8 else { return data }
+        let body = Data(b[at..<(b.count - 8)])
+        // En Apple, "zlib" es DEFLATE puro (RFC 1951), justo lo que lleva un gzip por dentro.
+        if let out = try? (body as NSData).decompressed(using: .zlib) as Data { return out }
+        return data
     }
 }

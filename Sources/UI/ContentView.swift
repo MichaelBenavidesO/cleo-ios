@@ -48,13 +48,14 @@ struct ContentView: View {
 
     private var dashPreview: some View {
         VStack(spacing: 6) {
-            DashPreview(screen: model.painter.screen)
+            DashMapView(preview: model.preview)
+                .frame(width: 330, height: 190)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.gray.opacity(0.5), lineWidth: 1))
             HStack(spacing: 16) {
-                Button { model.zoom(by: 1) } label: { Image(systemName: "plus.magnifyingglass") }
+                Button { model.zoom(by: -1) } label: { Image(systemName: "plus.magnifyingglass") }
                 Text("Así se ve en el Tripper").font(.caption).foregroundColor(.secondary)
-                Button { model.zoom(by: -1) } label: { Image(systemName: "minus.magnifyingglass") }
+                Button { model.zoom(by: 1) } label: { Image(systemName: "minus.magnifyingglass") }
             }
         }
         .frame(maxWidth: .infinity)

@@ -1,10 +1,12 @@
 import Foundation
+import CoreLocation
 
-// Portado de service/DayNight.kt, service/SunPlace.kt y data/SolarClock.kt de Cleo Baquiano (AGPL-3.0).
-
+/// El tema del mapa que eligió el motociclista.
 enum MapTheme: String, CaseIterable, Identifiable {
     case auto, day, night
+
     var id: String { rawValue }
+
     var label: String {
         switch self {
         case .auto: return "Automático"
@@ -12,71 +14,132 @@ enum MapTheme: String, CaseIterable, Identifiable {
         case .night: return "Noche"
         }
     }
-    var about: String {
-        switch self {
-        case .auto: return "Claro de día, oscuro de noche, según el sol"
-        case .day: return "Siempre claro"
-        case .night: return "Siempre oscuro"
-        }
+}
+
+/// Qué tan alto está el sol en un lugar y un instante (ecuaciones de la calculadora solar de NOAA).
+/// Portado de `data/SolarClock.kt`.
+enum SolarClock {
+    private static func wrap(_ v: Double, _ period: Double) -> Double {
+        let r = v.truncatingRemainder(dividingBy: period)
+        return r < 0 ? r + period : r
+    }
+
+    private static func rad(_ d: Double) -> Double { d * .pi / 180 }
+    private static func deg(_ r: Double) -> Double { r * 180 / .pi }
+
+    /// La altura del sol en grados sobre el horizonte (negativa: debajo) en `lat`/`lng` (este positivo).
+    static func elevationDeg(lat: Double, lng: Double, date: Date) -> Double {
+        let epochMs = date.timeIntervalSince1970 * 1000
+        let julianDay = epochMs / 86_400_000.0 + 2_440_587.5
+        let t = (julianDay - 2_451_545.0) / 36_525.0
+
+        let meanLongitude = rad(wrap(280.46646 + t * (36000.76983 + 0.0003032 * t), 360))
+        let meanAnomaly = rad(wrap(357.52911 + t * (35999.05029 - 0.0001537 * t), 360))
+        let eccentricity = 0.016708634 - t * (0.000042037 + 0.0000001267 * t)
+
+        let centre = sin(meanAnomaly) * (1.914602 - t * (0.004817 + 0.000014 * t))
+            + sin(2 * meanAnomaly) * (0.019993 - 0.000101 * t)
+            + sin(3 * meanAnomaly) * 0.000289
+        let trueLongitude = deg(meanLongitude) + centre
+        let node = rad(125.04 - 1934.136 * t)
+        let apparentLongitude = rad(trueLongitude - 0.00569 - 0.00478 * sin(node))
+
+        let meanObliquity = 23.0 + (26.0 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60.0) / 60.0
+        let obliquity = rad(meanObliquity + 0.00256 * cos(node))
+        let declination = asin(sin(obliquity) * sin(apparentLongitude))
+
+        let y = pow(tan(obliquity / 2), 2)
+        var eq = y * sin(2 * meanLongitude)
+        eq -= 2 * eccentricity * sin(meanAnomaly)
+        eq += 4 * eccentricity * y * sin(meanAnomaly) * cos(2 * meanLongitude)
+        eq -= 0.5 * y * y * sin(4 * meanLongitude)
+        eq -= 1.25 * eccentricity * eccentricity * sin(2 * meanAnomaly)
+        let equationOfTimeMin = 4.0 * deg(eq)
+
+        let minutesUtc = wrap(epochMs, 86_400_000) / 60_000.0
+        let trueSolarMin = wrap(minutesUtc + equationOfTimeMin + 4.0 * lng, 1440)
+        let hourAngle = rad(trueSolarMin / 4.0 - 180)
+
+        let latRad = rad(lat)
+        let sinElevation = sin(latRad) * sin(declination) + cos(latRad) * cos(declination) * cos(hourAngle)
+        return deg(asin(min(max(sinElevation, -1), 1)))
+    }
+
+    /// Luz u oscuridad, con una banda muerta para que el tema no salte en el atardecer y el amanecer:
+    /// sobre 0° hay luz, bajo −6° está oscuro y en medio queda como estaba.
+    static func isLight(elevationDeg: Double, previouslyLight: Bool) -> Bool {
+        if elevationDeg > 0 { return true }
+        if elevationDeg < -6 { return false }
+        return previouslyLight
     }
 }
 
-/// Dónde está el teléfono, solo para el sol: se guarda redondeado a una décima de grado (unos 11 km).
-enum SunPlace {
-    static func save(_ spot: Spot) {
-        let lat = (spot.lat * 10).rounded() / 10, lng = (spot.lng * 10).rounded() / 10
-        let d = UserDefaults.standard
-        if d.object(forKey: "sunLat") as? Double == lat && d.object(forKey: "sunLng") as? Double == lng { return }
-        d.set(lat, forKey: "sunLat")
-        d.set(lng, forKey: "sunLng")
-    }
-
-    static var saved: Spot? {
-        let d = UserDefaults.standard
-        guard let lat = d.object(forKey: "sunLat") as? Double, let lng = d.object(forKey: "sunLng") as? Double else { return nil }
-        return Spot(lat: lat, lng: lng)
-    }
-}
-
+/// Día o noche para el mapa. En Automático va por el sol donde está el teléfono; sin lugar conocido,
+/// la zona horaria hace de lugar (15° por hora sobre el ecuador). Portado de `service/DayNight.kt`.
 enum DayNight {
-    /// ¿Es de noche para este tema? Sin lugar conocido, la zona horaria hace de lugar (15° por hora).
-    static func isNight(_ theme: MapTheme, place: Spot? = SunPlace.saved, at date: Date = Date()) -> Bool {
+    static func isNight(theme: MapTheme, date: Date, place: Spot?, utcOffsetS: Int, wasNight: Bool) -> Bool {
         switch theme {
         case .day: return false
         case .night: return true
         case .auto:
-            let where_ = place ?? Spot(lat: 0, lng: Double(TimeZone.current.secondsFromGMT(for: date)) / 3600 * 15)
-            // Entre 0° y 6° bajo el horizonte todavía es de día.
-            return elevation(where_, date) < -6
+            let where_ = place ?? standIn(utcOffsetS)
+            let e = SolarClock.elevationDeg(lat: where_.latitude, lng: where_.longitude, date: date)
+            return !SolarClock.isLight(elevationDeg: e, previouslyLight: !wasNight)
         }
     }
 
-    /// La altura del sol en grados (ecuaciones de la calculadora solar de la NOAA, de dominio público).
-    static func elevation(_ place: Spot, _ date: Date) -> Double {
-        func rad(_ d: Double) -> Double { d * .pi / 180 }
-        func wrap(_ v: Double, _ p: Double) -> Double { (v.truncatingRemainder(dividingBy: p) + p).truncatingRemainder(dividingBy: p) }
-        let seconds = date.timeIntervalSince1970
-        let t = (seconds / 86_400 + 2_440_587.5 - 2_451_545) / 36_525
-        let longitude = rad(wrap(280.46646 + t * (36000.76983 + 0.0003032 * t), 360))
-        let anomaly = rad(wrap(357.52911 + t * (35999.05029 - 0.0001537 * t), 360))
-        let e = 0.016708634 - t * (0.000042037 + 0.0000001267 * t)
-        let c1 = sin(anomaly) * (1.914602 - t * (0.004817 + 0.000014 * t))
-        let c2 = sin(2 * anomaly) * (0.019993 - 0.000101 * t)
-        let c3 = sin(3 * anomaly) * 0.000289
-        let node = rad(125.04 - 1934.136 * t)
-        let apparent = rad(longitude * 180 / .pi + c1 + c2 + c3 - 0.00569 - 0.00478 * sin(node))
-        let mean = 23 + (26 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60) / 60
-        let tilt = rad(mean + 0.00256 * cos(node))
-        let declination = asin(sin(tilt) * sin(apparent))
-        let y = tan(tilt / 2) * tan(tilt / 2)
-        let e1 = y * sin(2 * longitude) - 2 * e * sin(anomaly)
-        let e2 = 4 * e * y * sin(anomaly) * cos(2 * longitude)
-        let e3 = 0.5 * y * y * sin(4 * longitude) + 1.25 * e * e * sin(2 * anomaly)
-        let equation = 4 * (e1 + e2 - e3) * 180 / .pi
-        let minutes = seconds.truncatingRemainder(dividingBy: 86_400) / 60
-        let hour = rad(wrap(minutes + equation + 4 * place.lng, 1440) / 4 - 180)
-        let lat = rad(place.lat)
-        let height = sin(lat) * sin(declination) + cos(lat) * cos(declination) * cos(hour)
-        return asin(min(1, max(-1, height))) * 180 / .pi
+    /// El lugar que representa una zona horaria cuando no se sabe el del teléfono.
+    static func standIn(_ utcOffsetS: Int) -> Spot {
+        Spot(latitude: 0, longitude: Double(utcOffsetS) / 3600 * 15)
+    }
+
+    /// Pregunta cada vez, recordando la última respuesta para la regla del atardecer.
+    final class Clock {
+        private var wasNight = false
+        func isNight(_ theme: MapTheme) -> Bool {
+            let now = Date()
+            let answer = DayNight.isNight(theme: theme, date: now, place: SunPlace.saved(),
+                                          utcOffsetS: TimeZone.current.secondsFromGMT(for: now), wasNight: wasNight)
+            wasNight = answer
+            return answer
+        }
+    }
+}
+
+/// Dónde está el teléfono, solo para el sol, redondeado a una décima de grado (unos 11 km).
+/// Se queda en el teléfono. Portado de `service/SunPlace.kt`.
+enum SunPlace {
+    private static let latKey = "sunPlaceLat"
+    private static let lngKey = "sunPlaceLng"
+    private static let lock = NSLock()
+    private static var cached: Spot?
+    private static var loaded = false
+
+    static func rounded(_ c: Spot) -> Spot {
+        Spot(latitude: (c.latitude * 10).rounded() / 10, longitude: (c.longitude * 10).rounded() / 10)
+    }
+
+    static func saved() -> Spot? {
+        lock.lock(); defer { lock.unlock() }
+        if !loaded {
+            loaded = true
+            let d = UserDefaults.standard
+            if d.object(forKey: latKey) != nil {
+                cached = Spot(latitude: d.double(forKey: latKey), longitude: d.double(forKey: lngKey))
+            }
+        }
+        return cached
+    }
+
+    static func learn(_ c: Spot) {
+        let r = rounded(c)
+        lock.lock()
+        let same = cached.map { $0.latitude == r.latitude && $0.longitude == r.longitude } ?? false
+        cached = r
+        loaded = true
+        lock.unlock()
+        guard !same else { return }
+        UserDefaults.standard.set(r.latitude, forKey: latKey)
+        UserDefaults.standard.set(r.longitude, forKey: lngKey)
     }
 }

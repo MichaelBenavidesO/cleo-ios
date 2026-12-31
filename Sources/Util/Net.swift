@@ -25,7 +25,7 @@ enum Net {
     /// Hasta cuándo ir directo por datos móviles: la vía normal acaba de fallar y la celular sirvió.
     private static let cellularUntil = Locked(Date.distantPast)
 
-    static func fetch(_ request: URLRequest, timeout: TimeInterval = 10) async throws -> Data {
+    static func fetch(_ request: URLRequest, timeout: TimeInterval = 10, quiet: Bool = false) async throws -> Data {
         if Date() < cellularUntil.get() {
             do {
                 return try await CellularHTTP.send(request, timeout: timeout + 5)

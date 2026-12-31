@@ -3,6 +3,12 @@ import SwiftUI
 import CoreLocation
 import UIKit
 
+/// La imagen del mapa para la vista previa del teléfono: aparte, para que solo ella se redibuje 4 veces por segundo.
+final class MapPreview: ObservableObject {
+    @Published var image: UIImage?
+    @Published var night = false
+}
+
 /// El centro de la app: une GPS, rutas, mapa, video y la sesión con el Tripper.
 final class AppModel: NSObject, ObservableObject {
     @Published var dashState: DashState = .idle
@@ -22,20 +28,18 @@ final class AppModel: NSObject, ObservableObject {
     let settings = AppSettings.shared
     let location = LocationService()
     let calls = CallWatcher()
+    let preview = MapPreview()
 
     private var session: DashSession?
     private var encoder: H264Encoder?
     private var navigator: Navigator?
-    /// El mapa propio de Cleo: qué se ve, y quién lo dibuja.
-    let painter = DashPainter()
-    private let follower = MapFollower()
-    private var frameTimer: Timer?
-    private var tileWork: Task<Void, Never>?
-    private var nearbyAt: Spot?
-    private var nearbyAsked = Date.distantPast
-    @Published var mapLoad: TileKeeper.Load?
+    private let frames = MapFrames()
+    private var mapTimer: Timer?
+    private var mapTimerFps = 0
     private var reconnectWork: DispatchWorkItem?
     private var destination: Place?
+    private var lastNearby: CLLocation?
+    private var lastNearbyAt = Date.distantPast
     private var frameCount = 0
     private var lastReroute = Date.distantPast
     private var lastWeatherFetch = Date.distantPast
@@ -56,7 +60,8 @@ final class AppModel: NSObject, ObservableObject {
             self.locationAllowed = self.location.authorized
         }
         location.start()
-        startFrames()
+        startMapTimer()
+        TileKeeper.shared.tidy()
         dlog("app", "Cleo para iPhone iniciada (iOS \(UIDevice.current.systemVersion), \(UIDevice.current.model))")
     }
 
@@ -148,17 +153,9 @@ final class AppModel: NSObject, ObservableObject {
             return
         }
         frameCount = 0
+        frames.queue.async { [frames] in frames.feed.opened() }
         session?.startStreaming()
-        follower.opened()
-        startFrames()
-    }
-
-    private func startFrames() {
-        frameTimer?.invalidate()
-        let timer = Timer(timeInterval: 1.0 / Double(max(1, settings.fps)), target: self, selector: #selector(captureFrame),
-                          userInfo: nil, repeats: true)
-        RunLoop.main.add(timer, forMode: .common)
-        frameTimer = timer
+        startMapTimer()
     }
 
     private func stopVideo() {
@@ -166,25 +163,46 @@ final class AppModel: NSObject, ObservableObject {
         encoder = nil
     }
 
-    /// Un cuadro: se decide aquí qué se ve y se dibuja en otro hilo. Sin nada nuevo, el video repite el último.
-    @objc private func captureFrame() {
+    /// El reloj del mapa: dibuja cada cuadro con CoreGraphics (para el tablero y la vista previa) al ritmo del video.
+    private func startMapTimer() {
+        let fps = max(1, settings.fps)
+        if mapTimer != nil && mapTimerFps == fps { return }
+        mapTimer?.invalidate()
+        mapTimerFps = fps
+        let timer = Timer(timeInterval: 1.0 / Double(fps), target: self, selector: #selector(mapTick), userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        mapTimer = timer
+    }
+
+    /// Lo que el mapa necesita de la app, copiado en el hilo principal.
+    private func mapInput() -> MapInput {
+        var input = MapInput()
+        input.fix = location.last
+        input.route = route
+        input.guidance = guiding ? guidance : nil
+        input.goal = route?.points.last
+        input.theme = settings.mapTheme
+        input.comma = settings.decimalComma
+        return input
+    }
+
+    @objc private func mapTick() {
         guard appActive else { return }
-        var look = MapFollower.Look()
-        look.location = location.last
-        look.route = route
-        look.guidance = guiding ? guidance : nil
-        look.goal = destination?.coordinate
-        look.night = DayNight.isNight(settings.mapTheme)
-        let scene = follower.scene(look)
-        guard let encoder = encoder else {
-            if let scene = scene { painter.paint({ MapInk.draw(scene, $0) }, then: nil) }
-            return
-        }
+        if mapTimerFps != max(1, settings.fps) { startMapTimer() }
+        let enc = encoder
         let key = frameCount == 0
-        frameCount += 1
-        painter.paint(scene.map { scene in { MapInk.draw(scene, $0) } }) { image in
-            encoder.encode(image: image, timeMs: nowMs(), forceKeyframe: key)
-            if key { dlog("video", "primer cuadro dibujado (\(image.width)x\(image.height))") }
+        if enc != nil { frameCount += 1 }
+        let preview = self.preview
+        frames.draw(mapInput()) { [weak self] image in
+            if let enc = enc {
+                enc.encode(image: image, timeMs: nowMs(), forceKeyframe: key)
+                if key { dlog("video", "primer cuadro del mapa propio (\(image.width)x\(image.height))") }
+            }
+            let night = self?.frames.feed.isNight ?? false
+            DispatchQueue.main.async {
+                preview.image = UIImage(cgImage: image)
+                if preview.night != night { preview.night = night }
+            }
         }
     }
 
@@ -203,21 +221,23 @@ final class AppModel: NSObject, ObservableObject {
 
     private func dashButton(_ code: UInt8) {
         switch code {
-        case 0x14: zoom(by: 1)
-        case 0x13: zoom(by: -1)
+        case 0x14: zoom(by: -1)
+        case 0x13: zoom(by: 1)
         default: break
         }
     }
 
-    /// Positivo acerca, negativo aleja; nil vuelve al zoom automático.
-    func zoom(by step: Int?) { follower.zoom(by: step) }
+    /// `step` negativo acerca el mapa (como la lupa con +), positivo lo aleja.
+    func zoom(by step: Int) {
+        frames.queue.async { [frames] in frames.feed.zoom(by: -step) }
+    }
 
     // MARK: Ubicación y guía
 
     private func locationChanged(_ loc: CLLocation) {
         locationAllowed = true
-        SunPlace.save(loc.coordinate)
-        if route == nil { keepNearby(loc.coordinate) }
+        SunPlace.learn(loc.coordinate)
+        keepNearby(loc)
         refreshStatus(loc)
 
         if guiding, let navigator = navigator {
@@ -266,34 +286,14 @@ final class AppModel: NSObject, ObservableObject {
         if !settings.showWeather { weatherShared.set(nil) }
     }
 
-    /// Guarda solas las calles de alrededor: así hay mapa desde el primer momento, antes del tablero y sin señal.
-    private func keepNearby(_ here: Spot) {
-        guard tileWork == nil, Date().timeIntervalSince(nearbyAsked) > 30 else { return }
-        if let at = nearbyAt, World.distance(at, here) < 1_200 { return }
-        nearbyAsked = Date()
-        let keys = Tiles.around(here, km: 2)
-        tileWork = Task { [weak self] in
-            await TileKeeper.shared.download(keys) { _ in }
-            if Task.isCancelled { return }
-            let whole = keys.allSatisfy { TileKeeper.shared.has($0) }
-            await MainActor.run {
-                if whole { self?.nearbyAt = here }
-                self?.tileWork = nil
-            }
-        }
-    }
-
-    /// Trae al teléfono el mapa de toda la ruta.
-    private func keepMap(of r: Route) {
-        tileWork?.cancel()
-        mapLoad = nil
-        tileWork = Task { [weak self] in
-            await TileKeeper.shared.download(Tiles.along(r)) { load in
-                DispatchQueue.main.async { if self?.route?.id == r.id { self?.mapLoad = load } }
-            }
-            if Task.isCancelled { return }
-            await MainActor.run { self?.tileWork = nil }
-        }
+    /// Guarda en el teléfono las calles de alrededor sin que se pida: así el mapa está desde el primer momento, también sin señal.
+    private func keepNearby(_ loc: CLLocation) {
+        guard Date().timeIntervalSince(lastNearbyAt) > 30 else { return }
+        if let last = lastNearby, loc.distance(from: last) < 1200 { return }
+        lastNearbyAt = Date()
+        let keys = Tiles.around(loc.coordinate, km: 2)
+        // Sin señal algunos no llegan: mientras falte uno, se vuelven a pedir.
+        if keys.allSatisfy({ TileKeeper.shared.has($0) }) { lastNearby = loc } else { TileKeeper.shared.prefetch(keys) }
     }
 
     // MARK: Búsqueda y ruta
@@ -365,16 +365,8 @@ final class AppModel: NSObject, ObservableObject {
     private func applyRoute(_ r: Route) {
         route = r
         if guiding { navigator = Navigator(route: r) }
-        keepMap(of: r)
-    }
-
-    /// Quita la ruta y para la descarga de su mapa.
-    private func dropRoute() {
-        route = nil
-        destination = nil
-        mapLoad = nil
-        tileWork?.cancel()
-        tileWork = nil
+        // El pedazo del mapa de la ruta viene al teléfono, para la vía sin señal.
+        TileKeeper.shared.prefetch(Tiles.along(r))
     }
 
     func startGuidance() {
@@ -393,7 +385,7 @@ final class AppModel: NSObject, ObservableObject {
         guiding = false
         navigator = nil
         guidance = nil
-        dropRoute()
+        route = nil
         arrivedAt = nil
         navShared.set(nil)
         titleShared.set("Cleo")
@@ -405,6 +397,8 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func cancelRoute() {
-        if guiding { stopGuidance() } else { dropRoute() }
+        if guiding { stopGuidance() } else {
+            route = nil
+        }
     }
 }

@@ -11,10 +11,13 @@ struct GuidanceInfo {
     var glyph: Int
     var offRoute: Bool
     var arrived: Bool
-    /// Los metros recorridos de la ruta, lo lejos que se está de ella y el metro donde se hace lo próximo.
-    var progressM = 0.0
-    var offM = 0.0
-    var turnAtM: Double?
+    /// Metros de la ruta ya recorridos (para el mapa: el tramo gris y la cámara que sigue la ruta).
+    var progressM: Double = 0
+    /// El metro de la ruta donde está la próxima maniobra (la flecha blanca del mapa).
+    var turnAtM: Double = 0
+    /// Qué tan lejos de la ruta está el teléfono, en metros.
+    var offM: Double = 0
+    /// Lo próximo que hay que hacer.
     var step: RouteStep?
 }
 
@@ -24,7 +27,6 @@ final class Navigator {
     private var segment = 0
     private var offCount = 0
     private(set) var arrived = false
-    private var goodProgress = 0.0
 
     init(route: Route) {
         self.route = route
@@ -59,8 +61,6 @@ final class Navigator {
         let progress = route.cumulative[best.index] + segLen * best.t
         let remaining = max(0, route.lengthM - progress)
 
-        if offCount == 0 { goodProgress = progress }
-
         // La próxima maniobra es la primera que pide hacer algo más adelante del punto actual.
         let next = route.steps.first { $0.beginIndex > best.index && $0.matters } ?? route.steps.last!
         let turnAt = route.cumulative[min(next.beginIndex, route.cumulative.count - 1)]
@@ -78,9 +78,9 @@ final class Navigator {
             glyph: offCount >= 3 ? Glyphs.recalculating : next.glyph,
             offRoute: offCount >= 3,
             arrived: arrived,
-            progressM: goodProgress,
+            progressM: progress,
+            turnAtM: turnAt,
             offM: best.dist,
-            turnAtM: next.matters ? turnAt : nil,
             step: next)
     }
 

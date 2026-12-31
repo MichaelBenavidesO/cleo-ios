@@ -43,12 +43,13 @@ struct SettingsView: View {
 
                 Section {
                     Picker("Tema", selection: $settings.mapTheme) {
-                        ForEach(MapTheme.allCases) { theme in Text(theme.label).tag(theme) }
+                        ForEach(MapTheme.allCases) { t in Text(t.label).tag(t) }
                     }
+                    .pickerStyle(.segmented)
                 } header: {
                     Text("Mapa")
                 } footer: {
-                    Text("\(settings.mapTheme.about). Mapa: OpenFreeMap © OpenMapTiles, datos © colaboradores de OpenStreetMap.")
+                    Text("Automático cambia a Noche cuando se pone el sol donde estás. Mapa: © OpenMapTiles © OpenStreetMap, servido por OpenFreeMap.")
                 }
 
                 Section("Ruta") {

@@ -1,260 +1,224 @@
 import Foundation
 
-// Portado de maps/MapTile.kt y maps/VectorTile.kt de Cleo Baquiano (AGPL-3.0).
-
-/// Un cuadro del mapa: `z` duplica los cuadros por lado, `x` va al este y `y` al sur.
+/// Un cuadro del mapa: `z` duplica los cuadros de cada lado del mundo, `x` va al este y `y` al sur.
+/// Portado de `maps/MapTile.kt`.
 struct TileKey: Hashable {
-    let z: Int, x: Int, y: Int
+    let z: Int
+    let x: Int
+    let y: Int
+
     var side: Double { 1.0 / Double(1 << z) }
-    var real: Bool { x >= 0 && y >= 0 && x < 1 << z && y < 1 << z }
+    var name: String { "\(z)/\(x)/\(y)" }
+    var real: Bool { x >= 0 && x < (1 << z) && y >= 0 && y < (1 << z) }
 
     static func of(_ spot: Spot, _ z: Int) -> TileKey {
         let n = Double(1 << z)
-        return TileKey(z: z, x: Int((World.x(spot.lng) * n).rounded(.down)), y: Int((World.y(spot.lat) * n).rounded(.down)))
+        return TileKey(z: z, x: Int(floor(Merc.x(spot.longitude) * n)), y: Int(floor(Merc.y(spot.latitude) * n)))
     }
 }
 
-/// Las clases de vía, de la más grande a la más pequeña, como se dibujan.
-enum RoadKind: Int, CaseIterable { case motorway, trunk, primary, secondary, tertiary, street, service }
-enum AreaKind { case water, green }
-enum PlaceKind: Int { case city, town, village, suburb }
+/// Las clases de calle, de la más grande a la más chica, en el orden en que se dibujan.
+enum RoadKind: Int, CaseIterable, Comparable {
+    case motorway, trunk, primary, secondary, tertiary, street, service
+    static func < (a: RoadKind, b: RoadKind) -> Bool { a.rawValue < b.rawValue }
+}
 
-/// Una línea del cuadro: x, y, x, y… en unidades del cuadro (`MapTile.extent` por lado).
-struct RoadLine { let kind: RoadKind; let dirt: Bool; let line: [Int16] }
-/// Un área con sus huecos (regla par-impar).
-struct Area { let kind: AreaKind; let rings: [[Int16]] }
-/// El nombre de una vía en un punto de ella, y hacia dónde sigue la vía (milésimas).
-struct RoadName { let kind: RoadKind; let name: String; let x, y, dx, dy: Int16 }
-struct PlaceName { let kind: PlaceKind; let name: String; let x, y: Int16 }
+enum AreaKind: Int { case water, green }
 
-/// Lo que Cleo dibuja de un cuadro; todo lo demás que manda el servidor se deja fuera.
+enum PlaceKind: Int, Comparable {
+    case city, town, village, suburb
+    static func < (a: PlaceKind, b: PlaceKind) -> Bool { a.rawValue < b.rawValue }
+}
+
+/// Una línea del cuadro: x e y seguidos, en las unidades del cuadro (`MapTile.extent` por lado).
+struct RoadLine {
+    let kind: RoadKind
+    let dirt: Bool
+    let line: [Int16]
+}
+
+struct RiverLine { let line: [Int16] }
+
+/// Un área con sus huecos: cada anillo cerrado, pintado con la regla par-impar.
+struct MapArea {
+    let kind: AreaKind
+    let rings: [[Int16]]
+}
+
+/// El nombre de una calle en un punto de ella, con hacia dónde va la calle desde allí.
+struct RoadName {
+    let kind: RoadKind
+    let name: String
+    let x: Int16, y: Int16, dx: Int16, dy: Int16
+}
+
+struct PlaceName {
+    let kind: PlaceKind
+    let name: String
+    let x: Int16, y: Int16
+}
+
+/// Lo que Cleo dibuja de un cuadro del mapa; lo demás que manda el servidor se descarta.
 final class MapTile {
     static let extent = 4096
-    var roads: [RoadLine] = []
-    var rivers: [[Int16]] = []
-    var areas: [Area] = []
-    var names: [RoadName] = []
-    var places: [PlaceName] = []
-    var fuel: [PlaceName] = []
+    /// Cambia con la forma del archivo: uno de otra forma se pide de nuevo.
+    static let form: UInt32 = 0x434C_4931
 
-    static func inside(_ x: Int16, _ y: Int16) -> Bool { x >= 0 && y >= 0 && Int(x) < extent && Int(y) < extent }
+    let roads: [RoadLine]
+    let rivers: [RiverLine]
+    let areas: [MapArea]
+    let names: [RoadName]
+    let places: [PlaceName]
+    let fuel: [PlaceName]
+
+    init(roads: [RoadLine], rivers: [RiverLine], areas: [MapArea], names: [RoadName], places: [PlaceName], fuel: [PlaceName]) {
+        self.roads = roads
+        self.rivers = rivers
+        self.areas = areas
+        self.names = names
+        self.places = places
+        self.fuel = fuel
+    }
+
+    // MARK: Forma propia en el disco del teléfono (comprimida con LZFSE)
+
+    func encoded() -> Data? {
+        var o = ByteWriter()
+        o.u32(Self.form)
+        o.count(roads.count)
+        for r in roads { o.u8(UInt8(r.kind.rawValue)); o.u8(r.dirt ? 1 : 0); o.line(r.line) }
+        o.count(rivers.count)
+        for r in rivers { o.line(r.line) }
+        o.count(areas.count)
+        for a in areas {
+            o.u8(UInt8(a.kind.rawValue))
+            o.count(a.rings.count)
+            for ring in a.rings { o.line(ring) }
+        }
+        o.count(names.count)
+        for n in names {
+            o.u8(UInt8(n.kind.rawValue)); o.text(n.name)
+            o.i16(n.x); o.i16(n.y); o.i16(n.dx); o.i16(n.dy)
+        }
+        for list in [places, fuel] {
+            o.count(list.count)
+            for p in list { o.u8(UInt8(p.kind.rawValue)); o.text(p.name); o.i16(p.x); o.i16(p.y) }
+        }
+        return try? (o.data as NSData).compressed(using: .lzfse) as Data
+    }
+
+    static func decoded(_ packed: Data) -> MapTile? {
+        guard let raw = try? (packed as NSData).decompressed(using: .lzfse) as Data else { return nil }
+        var i = ByteReader(Array(raw))
+        do {
+            guard try i.u32() == form else { return nil }
+            func road() throws -> RoadKind {
+                guard let k = RoadKind(rawValue: Int(try i.u8())) else { throw ByteReader.Bad() }
+                return k
+            }
+            func place() throws -> PlaceKind {
+                guard let k = PlaceKind(rawValue: Int(try i.u8())) else { throw ByteReader.Bad() }
+                return k
+            }
+            var roads: [RoadLine] = []
+            for _ in 0..<(try i.count()) {
+                let k = try road(); let dirt = try i.u8() != 0
+                roads.append(RoadLine(kind: k, dirt: dirt, line: try i.line()))
+            }
+            var rivers: [RiverLine] = []
+            for _ in 0..<(try i.count()) { rivers.append(RiverLine(line: try i.line())) }
+            var areas: [MapArea] = []
+            for _ in 0..<(try i.count()) {
+                guard let k = AreaKind(rawValue: Int(try i.u8())) else { return nil }
+                var rings: [[Int16]] = []
+                for _ in 0..<(try i.count()) { rings.append(try i.line()) }
+                areas.append(MapArea(kind: k, rings: rings))
+            }
+            var names: [RoadName] = []
+            for _ in 0..<(try i.count()) {
+                let k = try road(); let text = try i.text()
+                names.append(RoadName(kind: k, name: text, x: try i.i16(), y: try i.i16(), dx: try i.i16(), dy: try i.i16()))
+            }
+            var lists: [[PlaceName]] = []
+            for _ in 0..<2 {
+                var list: [PlaceName] = []
+                for _ in 0..<(try i.count()) {
+                    let k = try place(); let text = try i.text()
+                    list.append(PlaceName(kind: k, name: text, x: try i.i16(), y: try i.i16()))
+                }
+                lists.append(list)
+            }
+            return MapTile(roads: roads, rivers: rivers, areas: areas, names: names, places: lists[0], fuel: lists[1])
+        } catch {
+            return nil
+        }
+    }
 }
 
-/// Lee un cuadro como lo manda OpenFreeMap (Mapbox Vector Tile 2, capas de OpenMapTiles).
-enum VectorTile {
-    struct Broken: Error {}
+struct ByteWriter {
+    private(set) var data = Data()
 
-    private static let roads: [String: RoadKind] = [
-        "motorway": .motorway, "trunk": .trunk, "primary": .primary, "secondary": .secondary, "tertiary": .tertiary,
-        "minor": .street, "service": .service, "track": .service,
-    ]
-    private static let places: [String: PlaceKind] = [
-        "city": .city, "town": .town, "village": .village, "suburb": .suburb, "neighbourhood": .suburb,
-    ]
-    private static let wanted: Set<String> = ["transportation", "transportation_name", "waterway", "water", "park", "landcover", "place", "poi"]
+    mutating func u8(_ v: UInt8) { data.append(v) }
+    mutating func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+    mutating func i16(_ v: Int16) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+    mutating func count(_ n: Int) { u32(UInt32(n)) }
+    mutating func line(_ l: [Int16]) {
+        count(l.count)
+        for v in l { i16(v) }
+    }
+    mutating func text(_ s: String) {
+        let bytes = Array(s.utf8.prefix(255 * 4))
+        count(bytes.count)
+        data.append(contentsOf: bytes)
+    }
+}
 
-    /// El nombre de una vía se repite cada tantas unidades: un cuarto del cuadro.
-    private static let nameEvery = 1024.0
-    private static let nameShort = 180.0
-    private static let nameLetters = 60
+struct ByteReader {
+    struct Bad: Error {}
+    private let bytes: [UInt8]
+    private var at = 0
+    private static let most = 2_000_000
 
-    static func read(_ data: Data) throws -> MapTile {
-        let bytes = [UInt8](data)
-        let tile = MapTile()
-        try bytes.withUnsafeBufferPointer { buffer in
-            var wire = Wire(buffer, 0, buffer.count)
-            while wire.more { if try wire.next() == 3 { try layer(wire.part(), into: tile) } else { try wire.skip() } }
-        }
-        return tile
+    init(_ bytes: [UInt8]) { self.bytes = bytes }
+
+    mutating func u8() throws -> UInt8 {
+        guard at < bytes.count else { throw Bad() }
+        defer { at += 1 }
+        return bytes[at]
     }
 
-    private static func layer(_ whole: Wire, into tile: MapTile) throws {
-        var wire = whole
-        var name = ""
-        var extent = MapTile.extent
-        var keys: [String] = [], values: [String] = [], features: [Wire] = []
-        while wire.more {
-            switch try wire.next() {
-            case 1: name = try wire.text()
-            case 2: features.append(try wire.part())
-            case 3: keys.append(try wire.text())
-            case 4: values.append(try value(wire.part()))
-            case 5: extent = max(1, try wire.int())
-            default: try wire.skip()
-            }
-        }
-        guard wanted.contains(name) else { return }
-        let scale = Double(MapTile.extent) / Double(extent)
-        for f in features { try feature(name, f, keys, values, scale, tile) }
+    mutating func u32() throws -> UInt32 {
+        guard at + 4 <= bytes.count else { throw Bad() }
+        let v = UInt32(bytes[at]) | UInt32(bytes[at + 1]) << 8 | UInt32(bytes[at + 2]) << 16 | UInt32(bytes[at + 3]) << 24
+        at += 4
+        return v
     }
 
-    private static func value(_ whole: Wire) throws -> String {
-        var wire = whole
-        var text = ""
-        while wire.more { if try wire.next() == 1 { text = try wire.text() } else { try wire.skip() } }
-        return text
+    mutating func i16() throws -> Int16 {
+        guard at + 2 <= bytes.count else { throw Bad() }
+        let v = UInt16(bytes[at]) | UInt16(bytes[at + 1]) << 8
+        at += 2
+        return Int16(bitPattern: v)
     }
 
-    private static func feature(_ layer: String, _ whole: Wire, _ keys: [String], _ values: [String], _ scale: Double, _ tile: MapTile) throws {
-        var wire = whole
-        var tags: [String: String] = [:]
-        var type = 0
-        var shape: Wire?
-        while wire.more {
-            switch try wire.next() {
-            case 2:
-                var t = try wire.part()
-                while t.more {
-                    let key = try t.int(), value = try t.int()
-                    if key < keys.count && value < values.count { tags[keys[key]] = values[value] }
-                }
-            case 3: type = try wire.int()
-            case 4: shape = try wire.part()
-            default: try wire.skip()
-            }
-        }
-        guard let shape = shape else { return }
-        let lines = try geometry(shape, scale)
-        guard let first = lines.first else { return }
-        let kind = tags["class"] ?? ""
-        let point = type == 1, line = type == 2, area = type == 3
-        func named(_ kind: PlaceKind) -> PlaceName {
-            PlaceName(kind: kind, name: String((tags["name"] ?? "").prefix(nameLetters)), x: first[0], y: first[1])
-        }
-        switch layer {
-        case "transportation":
-            guard line, let road = roads[kind] else { return }
-            let dirt = tags["surface"] == "unpaved" || kind == "track"
-            for l in lines where l.count > 2 { tile.roads.append(RoadLine(kind: road, dirt: dirt, line: l)) }
-        case "transportation_name":
-            guard line, let road = roads[kind] else { return }
-            let own = tags["name"] ?? ""
-            let name = String((own.isEmpty ? tags["ref"] ?? "" : own).prefix(nameLetters))
-            if !name.trimmingCharacters(in: .whitespaces).isEmpty { for l in lines { place(road, name, l, tile) } }
-        case "waterway":
-            if line && kind == "river" { tile.rivers += lines.filter { $0.count > 2 } }
-        case "water": if area { tile.areas.append(Area(kind: .water, rings: lines)) }
-        case "park": if area { tile.areas.append(Area(kind: .green, rings: lines)) }
-        case "landcover": if area && (kind == "wood" || kind == "grass") { tile.areas.append(Area(kind: .green, rings: lines)) }
-        case "place": if point, let p = places[kind] { tile.places.append(named(p)) }
-        case "poi": if point && kind == "fuel" { tile.fuel.append(named(.suburb)) }
-        default: break
-        }
+    mutating func count() throws -> Int {
+        let n = Int(try u32())
+        guard n <= Self.most else { throw Bad() }
+        return n
     }
 
-    /// Dónde escribir el nombre de una vía: en la mitad si es corta, cada tanto si es larga.
-    private static func place(_ kind: RoadKind, _ name: String, _ l: [Int16], _ tile: MapTile) {
-        guard l.count > 2 else { return }
-        var length = 0.0
-        for i in stride(from: 2, to: l.count, by: 2) { length += hypot(Double(l[i]) - Double(l[i - 2]), Double(l[i + 1]) - Double(l[i - 1])) }
-        if length < nameShort { return }
-        let each = length / Double(max(1, Int(length / nameEvery)))
-        var due = each / 2
-        var gone = 0.0
-        for i in stride(from: 2, to: l.count, by: 2) {
-            let x = Double(l[i - 2]), y = Double(l[i - 1])
-            let dx = Double(l[i]) - x, dy = Double(l[i + 1]) - y
-            let part = hypot(dx, dy)
-            while part > 0 && due <= gone + part && due < length {
-                let at = (due - gone) / part
-                tile.names.append(RoadName(kind: kind, name: name, x: short(x + dx * at), y: short(y + dy * at),
-                                           dx: short(dx / part * 1000), dy: short(dy / part * 1000)))
-                due += each
-            }
-            gone += part
-        }
+    mutating func line() throws -> [Int16] {
+        let n = try count()
+        guard at + n * 2 <= bytes.count else { throw Bad() }
+        var out = [Int16](repeating: 0, count: n)
+        for k in 0..<n { out[k] = try i16() }
+        return out
     }
 
-    private static func short(_ v: Double) -> Int16 { Int16(clamping: Int(v.rounded())) }
-
-    /// Las líneas, anillos o puntos de una figura. Los puntos repetidos se quitan.
-    private static func geometry(_ whole: Wire, _ scale: Double) throws -> [[Int16]] {
-        var wire = whole
-        var all: [[Int16]] = []
-        var now: [Int16] = []
-        var x = 0, y = 0
-        while wire.more {
-            let order = try wire.int()
-            let move = order & 7 == 1
-            if move || order & 7 == 2 {
-                for _ in 0..<(order >> 3) {
-                    x += try wire.signed()
-                    y += try wire.signed()
-                    if move && !now.isEmpty { all.append(now); now = [] }
-                    let sx = short(Double(x) * scale), sy = short(Double(y) * scale)
-                    let n = now.count
-                    if n >= 2 && now[n - 2] == sx && now[n - 1] == sy { continue }
-                    now.append(sx)
-                    now.append(sy)
-                }
-            } else if order & 7 != 7 {
-                return all
-            }
-        }
-        if !now.isEmpty { all.append(now) }
-        return all
-    }
-
-    /// Los bytes de un mensaje protobuf, de `at` a `end`.
-    private struct Wire {
-        private let bytes: UnsafeBufferPointer<UInt8>
-        private var at: Int
-        private let end: Int
-        private var kind = 0
-
-        init(_ bytes: UnsafeBufferPointer<UInt8>, _ at: Int, _ end: Int) { self.bytes = bytes; self.at = at; self.end = end }
-
-        var more: Bool { at < end }
-
-        mutating func next() throws -> Int {
-            let v = try int()
-            kind = v & 7
-            return v >> 3
-        }
-
-        mutating func raw() throws -> UInt64 {
-            var result: UInt64 = 0
-            var shift: UInt64 = 0
-            while true {
-                guard at < end else { throw Broken() }
-                let b = bytes[at]
-                at += 1
-                if shift < 64 { result |= UInt64(b & 0x7F) << shift }
-                if b < 0x80 { return result }
-                shift += 7
-            }
-        }
-
-        mutating func int() throws -> Int { Int(truncatingIfNeeded: UInt32(truncatingIfNeeded: try raw())) }
-
-        mutating func signed() throws -> Int {
-            let v = UInt32(truncatingIfNeeded: try raw())
-            return Int(Int32(bitPattern: v >> 1) ^ -Int32(v & 1))
-        }
-
-        mutating func part() throws -> Wire {
-            let size = try int()
-            guard size <= end - at else { throw Broken() }
-            defer { at += size }
-            return Wire(bytes, at, at + size)
-        }
-
-        mutating func text() throws -> String {
-            let size = try int()
-            guard size <= end - at else { throw Broken() }
-            defer { at += size }
-            return String(decoding: UnsafeBufferPointer(rebasing: bytes[at..<(at + size)]), as: UTF8.self)
-        }
-
-        mutating func skip() throws {
-            switch kind {
-            case 0: _ = try raw()
-            case 1: at += 8
-            case 2: _ = try part()
-            case 5: at += 4
-            default: throw Broken()
-            }
-            if at > end { throw Broken() }
-        }
+    mutating func text() throws -> String {
+        let n = try count()
+        guard at + n <= bytes.count else { throw Bad() }
+        defer { at += n }
+        return String(decoding: bytes[at..<(at + n)], as: UTF8.self)
     }
 }

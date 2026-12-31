@@ -3,8 +3,8 @@ import CoreGraphics
 
 // Lo que la app pone en cada cuadro además del mapa.
 
-func decorate(_ look: inout MapFollower.Look, i: Int) {}
-
-func paint(_ scene: MapScene, _ look: MapFollower.Look, _ ctx: CGContext) { MapInk.draw(scene, ctx) }
+func draw(_ frames: MapFrames, _ input: MapInput, done: @escaping (CGImage) -> Void) {
+    frames.draw(input, done: done)
+}
 
 func extras() async {}

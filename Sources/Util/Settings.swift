@@ -35,9 +35,9 @@ final class AppSettings: ObservableObject {
     @Published var avoidHighways: Bool { didSet { d.set(avoidHighways, forKey: "avoidHighways") } }
     @Published var excludeUnpaved: Bool { didSet { d.set(excludeUnpaved, forKey: "excludeUnpaved") } }
     @Published var showWeather: Bool { didSet { d.set(showWeather, forKey: "showWeather") } }
-    /// Día, noche o según el sol: el mapa, las tarjetas y la app.
-    @Published var mapTheme: MapTheme { didSet { d.set(mapTheme.rawValue, forKey: "mapTheme") } }
     @Published var detailedLog: Bool { didSet { d.set(detailedLog, forKey: "detailedLog") } }
+    /// Tema del mapa propio: Automático (según el sol), Día o Noche.
+    @Published var mapTheme: MapTheme { didSet { d.set(mapTheme.rawValue, forKey: "mapTheme") } }
 
     private init() {
         ssid = d.string(forKey: "ssid") ?? ""
@@ -50,7 +50,7 @@ final class AppSettings: ObservableObject {
         avoidHighways = d.object(forKey: "avoidHighways") as? Bool ?? false
         excludeUnpaved = d.object(forKey: "excludeUnpaved") as? Bool ?? false
         showWeather = d.object(forKey: "showWeather") as? Bool ?? true
-        mapTheme = MapTheme(rawValue: d.string(forKey: "mapTheme") ?? "") ?? .auto
         detailedLog = d.object(forKey: "detailedLog") as? Bool ?? false
+        mapTheme = MapTheme(rawValue: d.string(forKey: "mapTheme") ?? "") ?? .auto
     }
 }
