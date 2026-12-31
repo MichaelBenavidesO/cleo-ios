@@ -143,6 +143,9 @@ private struct HomeTab: View {
                 if model.wantConnected || model.route != nil { DashPreviewCard() }
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
+            #if targetEnvironment(simulator)
+            .offset(y: UserDefaults.standard.string(forKey: "abajo") != nil ? -560 : 0)
+            #endif
         }
     }
 

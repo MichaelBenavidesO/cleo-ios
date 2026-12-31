@@ -25,6 +25,7 @@ foto() { # nombre, segundos, argumentos de la app
 foto inicio 12 -ssid RE_K1A2_240101
 foto falta 6 -ssid ""
 foto ruta 30 -ssid RE_K1A2_240101 -destino "6.2445,-75.5736,Mirador"
+foto ruta-abajo 25 -ssid RE_K1A2_240101 -abajo SI -destino "6.2445,-75.5736,Mirador"
 xcrun simctl location "$UDID" set 4.6533,-74.0836
 foto claro 25 -ssid RE_K1A2_240101 -appTheme light -destino "4.6980,-74.0310,Usaquén"
 foto buscar 8 -ssid RE_K1A2_240101 -buscar SI

@@ -203,11 +203,46 @@ enum MapInk {
 
     // MARK: Calles
 
+    private static let groupPoints = 120
+
+    /// Como `trace`, sin los tramos que quedan fuera del cuadro ni los puntos pegados al anterior.
+    private static func traceRoad(_ path: CGMutablePath, _ view: MapViewport, _ lens: MapViewport.Lens, _ line: [Int16]) {
+        let least = -margin, right = CGFloat(view.w) + margin, bottom = CGFloat(view.h) + margin
+        var last: CGPoint?
+        var drawing = false
+        var i = 0
+        while i + 1 < line.count {
+            defer { i += 2 }
+            guard lens.see(Double(line[i]), Double(line[i + 1])) else {
+                last = nil
+                drawing = false
+                continue
+            }
+            let p = CGPoint(x: lens.x, y: lens.y)
+            guard let a = last else {
+                last = p
+                continue
+            }
+            if abs(p.x - a.x) + abs(p.y - a.y) < 1.2 && i + 3 < line.count { continue }
+            last = p
+            if (a.x < least && p.x < least) || (a.x > right && p.x > right) || (a.y < least && p.y < least) || (a.y > bottom && p.y > bottom) {
+                drawing = false
+                continue
+            }
+            if !drawing { path.move(to: a) }
+            path.addLine(to: p)
+            drawing = true
+        }
+    }
+
     private static func roads(_ ctx: CGContext, _ scene: MapScene, _ inks: Inks) {
         let view = scene.view
         let kinds = RoadKind.allCases.count
         // Un trazo por clase y cercanía: donde dos calles se cruzan, ningún borde queda encima de la otra.
-        var paths = [CGMutablePath?](repeating: nil, count: kinds * 2 * bands.count)
+        // En grupos pequeños: CoreGraphics tarda mucho más en un trazo de miles de calles que en muchos de unas pocas,
+        // y con colores sólidos el dibujo es el mismo.
+        var paths = [[CGMutablePath]](repeating: [], count: kinds * 2 * bands.count)
+        var points = [Int](repeating: 0, count: kinds * 2 * bands.count)
         let flat = view.depth == nil
         for (key, tile) in scene.tiles {
             let lens = view.lens(key)
@@ -218,9 +253,12 @@ enum MapInk {
                 let n = nearest(view, lens, road.line)
                 let band = bands.firstIndex { n <= $0 } ?? (bands.count - 1)
                 let slot = (road.kind.rawValue * 2 + (road.dirt ? 1 : 0)) * bands.count + band
-                let path = paths[slot] ?? CGMutablePath()
-                paths[slot] = path
-                trace(path, lens, road.line)
+                if paths[slot].isEmpty || points[slot] > groupPoints {
+                    paths[slot].append(CGMutablePath())
+                    points[slot] = 0
+                }
+                points[slot] += road.line.count / 2
+                traceRoad(paths[slot][paths[slot].count - 1], view, lens, road.line)
             }
         }
         let size: CGFloat = flat ? flatW : CGFloat(min(max(view.scale / widthsAt, leastW), mostW))
@@ -228,11 +266,12 @@ enum MapInk {
             for kind in RoadKind.allCases.reversed() {
                 for dirt in [true, false] {
                     for band in (0..<bands.count).reversed() {
-                        guard let path = paths[(kind.rawValue * 2 + (dirt ? 1 : 0)) * bands.count + band] else { continue }
+                        let group = paths[(kind.rawValue * 2 + (dirt ? 1 : 0)) * bands.count + band]
+                        if group.isEmpty { continue }
                         let width = widths[kind.rawValue] * size * thin[band]
                         let color: CGColor
                         if edge { color = inks.edge } else if dirt { color = inks.dirt } else if kind <= .trunk { color = inks.big } else if kind <= .tertiary { color = inks.main } else { color = inks.street }
-                        stroke(ctx, path, color, edge ? width + edgeW : width)
+                        for path in group { stroke(ctx, path, color, edge ? width + edgeW : width) }
                     }
                 }
             }
