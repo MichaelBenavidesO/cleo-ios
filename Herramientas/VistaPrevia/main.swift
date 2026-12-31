@@ -23,7 +23,7 @@ Letters.folder = URL(fileURLWithPath: "Sources/Resources/Fonts")
 let keeper = TileKeeper.shared
 
 // El sol en Medellín: mediodía y medianoche (UTC-5).
-let medellin = Spot(lat: 6.2442, lng: -75.5812)
+let medellin = Spot(latitude: 6.2442, longitude: -75.5812)
 let noon = Date(timeIntervalSince1970: 1_798_736_400) // 2026-12-31 17:00 UTC
 func dark(_ at: Date) -> Bool { DayNight.isNight(theme: .auto, date: at, place: medellin, utcOffsetS: -5 * 3600, wasNight: false) }
 check(!dark(noon), "al mediodía el mapa es de día")
@@ -32,8 +32,8 @@ check(dark(noon.addingTimeInterval(12 * 3600)), "a medianoche el mapa es de noch
 struct City { let name: String, from: Spot, to: Spot }
 
 let cities = [
-    City(name: "medellin", from: Spot(lat: 6.2088, lng: -75.5680), to: Spot(lat: 6.2445, lng: -75.5736)),
-    City(name: "bogota", from: Spot(lat: 4.6533, lng: -74.0836), to: Spot(lat: 4.6980, lng: -74.0310)),
+    City(name: "medellin", from: Spot(latitude: 6.2088, longitude: -75.5680), to: Spot(latitude: 6.2445, longitude: -75.5736)),
+    City(name: "bogota", from: Spot(latitude: 4.6533, longitude: -74.0836), to: Spot(latitude: 4.6980, longitude: -74.0310)),
 ]
 
 for city in cities { do {
