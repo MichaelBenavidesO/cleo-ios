@@ -95,7 +95,7 @@ final class AppModel: NSObject, ObservableObject {
     func connect() {
         endScreenTest(nil)
         wantConnected = true
-        UIApplication.shared.isIdleTimerDisabled = true
+        UIApplication.shared.isIdleTimerDisabled = !settings.darkWorks
         location.allowBackground(true)
         startSession()
     }
@@ -302,10 +302,12 @@ final class AppModel: NSObject, ObservableObject {
         let made = enc.made.get() - darkMade, wanted = Int(seconds * Double(max(1, settings.fps)))
         let error = enc.trouble.get()
         dlog("pantalla", "apagada \(Int(seconds)) s: salieron \(made) de \(wanted) cuadros, error \(error)")
-        guard testingScreen else { return }
         let part = made * 100 / max(wanted, 1)
+        settings.darkWorks = part >= 70
+        if wantConnected || guiding { UIApplication.shared.isIdleTimerDisabled = !settings.darkWorks }
+        guard testingScreen else { return }
         if part >= 70 {
-            endScreenTest("Funciona: con la pantalla apagada salió el \(min(part, 100)) % de los cuadros.")
+            endScreenTest("Funciona: con la pantalla apagada salió el \(min(part, 100)) % de los cuadros. Desde ahora Pato la deja apagar sola.")
         } else {
             endScreenTest("En este iPhone no: salió el \(part) % de los cuadros (error \(error)). Deja la pantalla prendida y envía el registro.")
         }
@@ -613,7 +615,7 @@ final class AppModel: NSObject, ObservableObject {
         arrivedAt = nil
         titleShared.set(destination?.name ?? "Pato")
         location.allowBackground(true)
-        UIApplication.shared.isIdleTimerDisabled = true
+        UIApplication.shared.isIdleTimerDisabled = !settings.darkWorks
         if let loc = location.last { locationChanged(loc) }
         dlog("guía", "guía iniciada")
     }
