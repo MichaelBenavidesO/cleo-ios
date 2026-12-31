@@ -33,13 +33,15 @@ foto viajes 6 -ssid RE_K1A2_240101 -vista trips
 foto ajustes 12 -ssid RE_K1A2_240101 -vista settings
 # La prueba de la pantalla apagada: 25 s en segundo plano y de vuelta. Lo que pasó sale del registro de la app.
 xcrun simctl terminate "$UDID" "$ID" 2> /dev/null
-rm -f /tmp/pato.log
-xcrun simctl launch --stdout=/tmp/pato.log "$UDID" "$ID" -ssid RE_K1A2_240101 -vista settings -oscuro SI > /dev/null; sleep 12
+LOG="$(xcrun simctl get_app_container "$UDID" "$ID" data)/Documents/registro.txt"
+rm -f "$LOG"
+xcrun simctl launch "$UDID" "$ID" -ssid RE_K1A2_240101 -vista settings -oscuro SI > /dev/null; sleep 12
 xcrun simctl launch "$UDID" com.apple.Preferences > /dev/null; sleep 25
 xcrun simctl launch "$UDID" "$ID" > /dev/null; sleep 6
-grep -E "\[(pantalla|video|app|gps)\]" /tmp/pato.log | head -40
-if grep -qE "apagada .* salieron ([0-9]+) de" /tmp/pato.log; then
-  read -r MADE WANTED < <(sed -nE 's/.*salieron ([0-9]+) de ([0-9]+) cuadros.*/\1 \2/p' /tmp/pato.log | tail -1)
+ls -la "$LOG"
+sed -n 1,60p "$LOG" | cut -c1-240 | sed "s/^/LOG /"
+if grep -qE "apagada .* salieron ([0-9]+) de" "$LOG"; then
+  read -r MADE WANTED < <(sed -nE 's/.*salieron ([0-9]+) de ([0-9]+) cuadros.*/\1 \2/p' "$LOG" | tail -1)
   if [ $((MADE * 100)) -ge $((WANTED * 70)) ]; then echo "BIEN  en segundo plano: $MADE de $WANTED cuadros"; else echo "FALLA en segundo plano: $MADE de $WANTED cuadros"; fi
 else
   echo "FALLA la prueba en segundo plano no terminó"

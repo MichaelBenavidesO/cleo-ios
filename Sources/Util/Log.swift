@@ -36,9 +36,15 @@ final class AppLog: ObservableObject {
                 }
             }
         }
-        #if DEBUG
+        #if targetEnvironment(simulator)
+        // Para las pruebas de Herramientas/pantallas.sh, que lo leen desde afuera.
+        queue.async {
+            let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("registro.txt")
+            let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+            try? (old + "\(self.formatter.string(from: now)) [\(tag)] \(message)\n").write(to: file, atomically: true, encoding: .utf8)
+        }
+        #elseif DEBUG
         print("[\(tag)] \(message)")
-        fflush(stdout)
         #endif
     }
 
