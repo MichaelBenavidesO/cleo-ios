@@ -52,6 +52,15 @@ struct SettingsView: View {
                     Text("Automático cambia a Noche cuando se pone el sol donde estás. Mapa: © OpenMapTiles © OpenStreetMap, servido por OpenFreeMap.")
                 }
 
+                Section {
+                    Toggle("Tarjeta del giro arriba", isOn: $settings.cardOnTop)
+                    Toggle("Anillo del clima y la batería", isOn: $settings.showRing)
+                } header: {
+                    Text("Sobre el mapa del tablero")
+                } footer: {
+                    Text("Con la tarjeta de Cleo se apaga la burbuja del giro del tablero. Si los botones del mapa dejan de responder, oprime el centro del joystick una vez. El anillo sale cuando no hay guía.")
+                }
+
                 Section("Ruta") {
                     Toggle("Evitar autopistas", isOn: $settings.avoidHighways)
                     Toggle("Evitar caminos sin pavimentar", isOn: $settings.excludeUnpaved)

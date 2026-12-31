@@ -35,6 +35,10 @@ final class AppSettings: ObservableObject {
     @Published var avoidHighways: Bool { didSet { d.set(avoidHighways, forKey: "avoidHighways") } }
     @Published var excludeUnpaved: Bool { didSet { d.set(excludeUnpaved, forKey: "excludeUnpaved") } }
     @Published var showWeather: Bool { didSet { d.set(showWeather, forKey: "showWeather") } }
+    /// La tarjeta de Cleo con el giro, arriba del mapa, en vez de la burbuja del tablero.
+    @Published var cardOnTop: Bool { didSet { d.set(cardOnTop, forKey: "cardOnTop") } }
+    /// El anillo del clima y la batería, cuando no hay guía.
+    @Published var showRing: Bool { didSet { d.set(showRing, forKey: "showRing") } }
     @Published var detailedLog: Bool { didSet { d.set(detailedLog, forKey: "detailedLog") } }
     /// Tema del mapa propio: Automático (según el sol), Día o Noche.
     @Published var mapTheme: MapTheme { didSet { d.set(mapTheme.rawValue, forKey: "mapTheme") } }
@@ -50,6 +54,8 @@ final class AppSettings: ObservableObject {
         avoidHighways = d.object(forKey: "avoidHighways") as? Bool ?? false
         excludeUnpaved = d.object(forKey: "excludeUnpaved") as? Bool ?? false
         showWeather = d.object(forKey: "showWeather") as? Bool ?? true
+        cardOnTop = d.object(forKey: "cardOnTop") as? Bool ?? true
+        showRing = d.object(forKey: "showRing") as? Bool ?? true
         detailedLog = d.object(forKey: "detailedLog") as? Bool ?? false
         mapTheme = MapTheme(rawValue: d.string(forKey: "mapTheme") ?? "") ?? .auto
     }

@@ -11,8 +11,9 @@ struct MapInput {
     var cameras: [Spot] = []
     var theme: MapTheme = .auto
     var comma = true
-    /// Las tarjetas de Cleo ocupan esta parte del cuadro: allí no se escriben nombres.
-    var taken: CGRect?
+    /// Lo que Cleo pone encima del mapa, y si van la hora de llegada y la distancia que falta al pie.
+    var cards = DashCards()
+    var feet = true
 }
 
 /// El mapa propio de Cleo en el tablero: sigue al teléfono sobre la ruta y arma cada cuadro.
@@ -61,6 +62,26 @@ final class DashMapFeed {
     /// Si es de noche en el mapa ahora (con el tema pedido).
     var isNight: Bool { nightNow }
 
+    /// Por qué no hay todavía ni una calle que dibujar; nil cuando las hay.
+    private(set) var bare: String?
+    private var bareAt: Date?
+
+    /// Mira si llegaron las calles; con unos segundos de espera antes de decir que el mapa no responde.
+    private func look(_ here: Int, _ now: Date) {
+        guard here == 0 else {
+            bare = nil
+            bareAt = nil
+            return
+        }
+        let since = now.timeIntervalSince(bareAt ?? now)
+        if bareAt == nil { bareAt = now }
+        switch tiles.trouble {
+        case .noNetwork?: bare = "Sin internet: no hay mapa"
+        case .noAnswer? where since > 12: bare = "El mapa no responde"
+        default: bare = "Bajando el mapa"
+        }
+    }
+
     /// La escena del próximo cuadro.
     func scene(_ input: MapInput) -> MapScene {
         let now = Date()
@@ -82,11 +103,12 @@ final class DashMapFeed {
         scale = MapViewport.ease(scale, MapViewport.scale(speed: speed, toStep: toStep, steps: steps), Self.scaleEase)
         let view = MapViewport.dash(seen, heading, scale)
         let here = squares(view)
+        look(here.count, now)
 
         var left = "", right = ""
-        if let d = done, !d.arrived {
+        if let d = done, !d.arrived, input.feet {
             left = Self.clock.string(from: now.addingTimeInterval(d.remainingS))
-            right = Self.distance(d.remainingM, comma: input.comma)
+            right = RouteCards.distance(d.remainingM, comma: input.comma)
         }
         let credit = now.timeIntervalSince(openedAt) < Self.creditS
         let near = input.cameras.filter { Merc.metres($0, seen) < Self.camerasM }
@@ -99,18 +121,8 @@ final class DashMapFeed {
         scene.left = left
         scene.right = right
         scene.foot = credit ? Self.credit : ""
-        scene.taken = input.taken
+        scene.taken = input.cards.taken
         return scene
-    }
-
-    /// "2,5 km" o "350 m", como las tarjetas de ruta de Cleo.
-    static func distance(_ m: Double, comma: Bool) -> String {
-        if m < 1000 {
-            let r = m < 100 ? Int((m / 10).rounded()) * 10 : Int((m / 50).rounded()) * 50
-            return "\(max(r, 0)) m"
-        }
-        let text = m < 10_000 ? String(format: "%.1f km", m / 1000) : "\(Int((m / 1000).rounded())) km"
-        return comma ? text.replacingOccurrences(of: ".", with: ",") : text
     }
 
     /// Los cuadros a mano para la vista; donde falta uno con calles, el de las vías grandes lo reemplaza.
@@ -172,15 +184,18 @@ final class MapFrames {
     private var ctx: CGContext?
     private let busy = Locked(false)
     private var slowLogged = false
+    private var last: CGImage?
+    private var mark = ""
 
     /// Arma y dibuja un cuadro en la cola del mapa. Si el anterior no terminó, este se salta.
-    /// `extra` dibuja encima (lo que Cleo pone sobre el mapa del tablero).
-    func draw(_ input: MapInput, extra: ((CGContext, MapScene) -> Void)? = nil, done: @escaping (CGImage) -> Void) {
+    /// Un cuadro que saldría igual al último no se vuelve a dibujar: `fresh` dice si cambió.
+    @discardableResult
+    func draw(_ input: MapInput, done: @escaping (_ image: CGImage, _ fresh: Bool) -> Void) -> Bool {
         var skip = false
         busy.update { b in
             if b { skip = true } else { b = true }
         }
-        if skip { return }
+        if skip { return false }
         queue.async { [weak self] in
             guard let self = self else { return }
             defer { self.busy.set(false) }
@@ -188,9 +203,16 @@ final class MapFrames {
             if self.ctx == nil { self.ctx = MapInk.bitmap(width: Self.width, height: Self.height) }
             guard let ctx = self.ctx else { return }
             let scene = self.feed.scene(input)
+            var cards = input.cards
+            if cards.camera == nil, cards.hint == nil { cards.hint = self.feed.bare }
+            let mark = scene.mark + "\(cards) \(TileKeeper.shared.arrived)"
+            if mark == self.mark, let last = self.last {
+                done(last, false)
+                return
+            }
             ctx.saveGState()
             MapInk.render(scene, in: ctx, fill: CGSize(width: Self.width, height: Self.height))
-            extra?(ctx, scene)
+            DashCardInk.draw(cards, night: scene.night, in: ctx)
             ctx.restoreGState()
             guard let image = ctx.makeImage() else { return }
             let took = Date().timeIntervalSince(start)
@@ -198,7 +220,10 @@ final class MapFrames {
                 self.slowLogged = true
                 dlog("mapa", String(format: "un cuadro tardó %.0f ms en dibujarse (%d cuadros del mapa)", took * 1000, scene.tiles.count))
             }
-            done(image)
+            self.mark = mark
+            self.last = image
+            done(image, true)
         }
+        return true
     }
 }

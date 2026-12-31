@@ -21,7 +21,7 @@ final class AppModel: NSObject, ObservableObject {
     @Published var guiding = false
     @Published var guidance: GuidanceInfo?
     @Published var message: String?
-    @Published var weather: DashWeather?
+    @Published var weather: WeatherNow?
     @Published var appActive = true
     @Published var locationAllowed = false
 
@@ -183,7 +183,36 @@ final class AppModel: NSObject, ObservableObject {
         input.goal = route?.points.last
         input.theme = settings.mapTheme
         input.comma = settings.decimalComma
+        input.feet = settings.cardOnTop
+        input.cards = cards()
         return input
+    }
+
+    /// Lo que va encima del mapa: el giro mientras hay guía; sin ella, el anillo del clima o de la batería baja.
+    private func cards() -> DashCards {
+        var cards = DashCards()
+        if guiding {
+            if settings.cardOnTop { cards.turn = guidance.flatMap { RouteCards.of($0, comma: settings.decimalComma) } }
+            return cards
+        }
+        guard settings.showRing else { return cards }
+        let device = UIDevice.current
+        let percent = Int((device.batteryLevel * 100).rounded())
+        let low = device.batteryState == .unplugged && percent >= 0 && percent <= 20
+        // Con la batería baja, el anillo cambia cada ocho segundos.
+        if low && (weather == nil || Int(Date().timeIntervalSince1970 / 8) % 2 == 0) {
+            cards.ring = .battery(percent: percent)
+        } else if settings.showWeather, let w = weather {
+            cards.ring = .weather(tempC: w.dash.tempC, code: w.code, dark: w.dark)
+        }
+        return cards
+    }
+
+    /// La guía para el tablero. Con la tarjeta de Cleo arriba, la burbuja del tablero se apaga: diría lo mismo y taparía la hora de llegada.
+    private func dashNav(_ g: GuidanceInfo) -> DashNav {
+        var nav = Navigator.dashNav(g, destination: destination?.name ?? "Destino")
+        if settings.cardOnTop { nav.maneuver = DashCommands.maneuverNone }
+        return nav
     }
 
     @objc private func mapTick() {
@@ -191,19 +220,20 @@ final class AppModel: NSObject, ObservableObject {
         if mapTimerFps != max(1, settings.fps) { startMapTimer() }
         let enc = encoder
         let key = frameCount == 0
-        if enc != nil { frameCount += 1 }
         let preview = self.preview
-        frames.draw(mapInput()) { [weak self] image in
+        let drawn = frames.draw(mapInput()) { [weak self] image, fresh in
             if let enc = enc {
                 enc.encode(image: image, timeMs: nowMs(), forceKeyframe: key)
                 if key { dlog("video", "primer cuadro del mapa propio (\(image.width)x\(image.height))") }
             }
+            guard fresh else { return }
             let night = self?.frames.feed.isNight ?? false
             DispatchQueue.main.async {
                 preview.image = UIImage(cgImage: image)
                 if preview.night != night { preview.night = night }
             }
         }
+        if drawn && enc != nil { frameCount += 1 }
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
@@ -243,7 +273,7 @@ final class AppModel: NSObject, ObservableObject {
         if guiding, let navigator = navigator {
             if let g = navigator.update(loc) {
                 guidance = g
-                navShared.set(Navigator.dashNav(g, destination: destination?.name ?? "Destino"))
+                navShared.set(dashNav(g))
                 if g.offRoute && Date().timeIntervalSince(lastReroute) > 12 {
                     lastReroute = Date()
                     dlog("guía", "fuera de la ruta: recalculando")
@@ -268,8 +298,8 @@ final class AppModel: NSObject, ObservableObject {
                     let w = try await WeatherService.fetch(coord)
                     await MainActor.run {
                         self.weather = w
-                        self.weatherShared.set(w)
-                        dlog("clima", "\(w.tempC) °C, icono \(w.icon)")
+                        self.weatherShared.set(w.dash)
+                        dlog("clima", "\(w.dash.tempC) °C, código \(w.code)")
                     }
                 } catch {
                     dlog("clima", "no se pudo leer el clima: \(error.localizedDescription)")
@@ -358,7 +388,7 @@ final class AppModel: NSObject, ObservableObject {
 
     private func reroute(from loc: CLLocation) {
         guard let place = destination else { return }
-        navShared.update { nav in nav?.maneuver = Glyphs.recalculating }
+        navShared.update { nav in if nav?.maneuver != DashCommands.maneuverNone { nav?.maneuver = Glyphs.recalculating } }
         computeRoute(from: loc, to: place, thenGuide: true)
     }
 

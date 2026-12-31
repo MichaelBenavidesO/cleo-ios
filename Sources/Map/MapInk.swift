@@ -16,8 +16,16 @@ struct MapScene {
     var left = ""
     var right = ""
     var foot = ""
-    /// La parte del cuadro que ocupan las tarjetas de Cleo, donde no se escribe ningún nombre.
-    var taken: CGRect?
+    /// Las partes del cuadro que ocupan las tarjetas de Cleo, donde no se escribe ningún nombre.
+    var taken: [CGRect] = []
+}
+
+extension MapScene {
+    /// Lo que distingue este cuadro de otro: con la misma marca, el dibujo sale igual.
+    var mark: String {
+        String(format: "%.6f %.6f %.0f %.3f %.0f ", view.eye.latitude, view.eye.longitude, view.heading, view.scale, gone)
+            + "\(route?.id.uuidString ?? "") \(turn ?? 0) \(goal?.latitude ?? 0) \(cameras.count) \(night) \(left) \(right) \(foot) \(tiles.count) "
+    }
 }
 
 /// Dibuja el mapa. Colores planos y líneas gruesas: el tablero lo recibe como video, pocos cuadros por segundo.
@@ -358,7 +366,7 @@ enum MapInk {
         let view = scene.view
         let w = CGFloat(view.w), h = CGFloat(view.h)
         var used: [CGRect] = []
-        if let t = scene.taken { used.append(t) }
+        used += scene.taken
         if scene.rider { used.append(CGRect(x: view.cx - 24, y: view.cy - 30, width: 48, height: 54)) }
         if !scene.left.isEmpty { used.append(CGRect(x: footX - footHalf, y: h - footUp - 26, width: footHalf * 2, height: footUp + 26)) }
         if !scene.right.isEmpty { used.append(CGRect(x: w - footX - footHalf, y: h - footUp - 26, width: footHalf * 2, height: footUp + 26)) }

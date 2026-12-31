@@ -67,7 +67,8 @@ for city in cities { do {
             input.goal = following ? route.points.last : nil
             input.theme = night ? .night : .day
             let start = DispatchTime.now().uptimeNanoseconds
-            image = await withCheckedContinuation { go in draw(frames, input) { go.resume(returning: $0) } }
+            decorate(&input)
+            image = await withCheckedContinuation { go in frames.draw(input) { drawn, _ in go.resume(returning: drawn) } }
             spent.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
             try? await Task.sleep(nanoseconds: 60_000_000)
         }

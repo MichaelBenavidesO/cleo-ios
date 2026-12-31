@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: vista-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   dibujar:
     runs-on: macos-15
@@ -30,6 +34,15 @@ jobs:
             base64 -i "$f" | fold -w 4000
             echo "PNG-FIN"
           done
+      - name: Compilar la app
+        if: always()
+        run: |
+          brew install xcodegen > /dev/null 2>&1
+          xcodegen generate > /dev/null
+          xcodebuild -project CleoBaquiano.xcodeproj -scheme CleoBaquiano -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > app.log 2>&1 || true
+          grep -E "error:|\*\* BUILD" app.log | sort -u
+          test -d build/Build/Products/Release-iphoneos/CleoBaquiano.app
       - uses: actions/upload-artifact@v4
         if: always()
         with:

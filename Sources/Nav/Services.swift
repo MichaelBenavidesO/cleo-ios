@@ -72,22 +72,32 @@ final class CallWatcher: NSObject, CXCallObserverDelegate {
     }
 }
 
+/// El clima de ahora: lo que muestra el tablero en su franja y lo que dibuja el anillo de Cleo.
+struct WeatherNow {
+    let dash: DashWeather
+    let code: Int
+    let dark: Bool
+}
+
 /// Clima para el tablero (Open-Meteo, sin clave). La ubicación va redondeada.
 enum WeatherService {
-    static func fetch(_ coord: CLLocationCoordinate2D) async throws -> DashWeather {
+    static func fetch(_ coord: CLLocationCoordinate2D) async throws -> WeatherNow {
         let lat = String(format: "%.2f", coord.latitude)
         let lon = String(format: "%.2f", coord.longitude)
-        let url = URL(string: "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&current=temperature_2m,weather_code")!
+        let url = URL(string: "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&current=temperature_2m,weather_code,is_day")!
         let data = try await Net.fetch(URLRequest(url: url), timeout: 10)
         struct Reply: Decodable {
             struct Current: Decodable {
                 let temperature_2m: Double
                 let weather_code: Int
+                let is_day: Int?
             }
             let current: Current
         }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
-        return DashWeather(tempC: Int(reply.current.temperature_2m.rounded()), icon: icon(for: reply.current.weather_code))
+        let now = reply.current
+        return WeatherNow(dash: DashWeather(tempC: Int(now.temperature_2m.rounded()), icon: icon(for: now.weather_code)),
+                          code: now.weather_code, dark: now.is_day == 0)
     }
 
     /// Código WMO → icono del tablero (1 nublado, 2 tormenta, 3 lluvia, 4 nieve, 5 sol).
