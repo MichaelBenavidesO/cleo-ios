@@ -22,7 +22,7 @@ final class DashMapFeed {
     private let tiles = TileKeeper.shared
     private let clock = DayNight.Clock()
     private var steps = 0
-    private var eye: Spot?
+    private(set) var eye: Spot?
     private var metres = 0.0
     private var heading = 0.0
     private var scale = MapViewport.scale(speed: 0, toStep: nil, steps: 0)
@@ -31,6 +31,7 @@ final class DashMapFeed {
     private var nightTheme: MapTheme?
     private var openedAt = Date()
     private var lastId: UUID?
+    private var movedAt: Date?
 
     private static let creditS: TimeInterval = 8
     private static let nightEveryS: TimeInterval = 60
@@ -40,7 +41,7 @@ final class DashMapFeed {
     private static let jumpM = 80.0
     private static let lookM = 18.0
     private static let placeEase = 0.6
-    private static let turnEase = 0.45
+    private static let turnEase = 0.65
     private static let scaleEase = 0.2
     static let credit = "© OpenMapTiles © OpenStreetMap"
     private static let clock: DateFormatter = {
@@ -139,10 +140,14 @@ final class DashMapFeed {
         guard let at = at else { return }
         let speed = max(0, at.speed)
         let since = min(max(now.timeIntervalSince(at.timestamp), 0), Self.onMostS)
+        // Primero avanza lo que la moto anduvo desde el cuadro anterior y luego corrige: solo suavizar deja el mapa siempre atrás.
+        let went = since < Self.onMostS ? speed * min(max(now.timeIntervalSince(movedAt ?? now), 0), 1) : 0
+        movedAt = now
         var aim: Double?
         if let route = route, let on = on, !on.offRoute, on.offM < Self.onRouteM {
             let wanted = min(on.progressM + speed * since, route.metres)
-            metres = abs(wanted - metres) > Self.jumpM ? wanted : metres + (wanted - metres) * Self.placeEase
+            let moved = min(metres + went, route.metres)
+            metres = abs(wanted - moved) > Self.jumpM ? wanted : moved + (wanted - moved) * Self.placeEase
             let spot = route.at(metres).0
             eye = spot
             aim = route.metres - metres > Self.lookM ? Merc.bearing(spot, route.at(metres + Self.lookM).0) : nil
@@ -150,7 +155,8 @@ final class DashMapFeed {
             let here = at.coordinate
             let towards: Double? = at.course >= 0 && at.speed > 1.5 ? at.course : nil
             let wanted = towards.map { Merc.ahead(here, $0, speed * since) } ?? here
-            if let last = eye, Merc.metres(last, wanted) <= Self.jumpM {
+            if let old = eye, Merc.metres(old, wanted) <= Self.jumpM {
+                let last = towards.map { Merc.ahead(old, $0, went) } ?? old
                 eye = Spot(latitude: last.latitude + (wanted.latitude - last.latitude) * Self.placeEase,
                            longitude: last.longitude + (wanted.longitude - last.longitude) * Self.placeEase)
             } else {

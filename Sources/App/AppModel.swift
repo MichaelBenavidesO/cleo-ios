@@ -351,6 +351,10 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     private func dashButton(_ code: UInt8) {
+        if settings.appleMusic, AppleMusic.allowed, !menu.open(Date()), let song = DashMenu.music(code) {
+            choose(song)
+            return
+        }
         guard let button = DashMenu.Button(code: code) else { return }
         switch menu.press(button, Date(), offer: menuEntries) {
         case .zoomIn: zoom(by: -1)
@@ -363,8 +367,10 @@ final class AppModel: NSObject, ObservableObject {
     /// La canción nueva, unos segundos en el tablero: el reproductor tarda un momento en cambiarla.
     private func tellSong() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            guard let self = self, let song = self.music.song else { return }
-            self.notice = (song, Date().addingTimeInterval(4))
+            guard let self = self else { return }
+            dlog("música", "\(self.music.playing ? "sonando" : "en pausa"), \(self.music.ready ? "con canción" : "sin canción puesta en la app Música")")
+            let words = self.music.song ?? (self.music.ready ? nil : "Pon una canción en Música")
+            if let words = words { self.notice = (words, Date().addingTimeInterval(4)) }
         }
     }
 
@@ -373,7 +379,7 @@ final class AppModel: NSObject, ObservableObject {
         if destination != nil { out.append(.stop) }
         out += [garage.own(.home), garage.own(.work)].compactMap { $0.map { .own($0.name) } }
         out.append(.fuel)
-        if settings.appleMusic && music.ready { out += [.next, music.playing ? .pause : .play, .previous] }
+        if settings.appleMusic && AppleMusic.allowed { out += [.next, music.playing ? .pause : .play, .previous] }
         if !guiding { out.append(.ring) }
         return out
     }
@@ -385,7 +391,9 @@ final class AppModel: NSObject, ObservableObject {
             if let place = [garage.own(.home), garage.own(.work)].compactMap({ $0 }).first(where: { $0.name == name }) { go(to: place) }
         case .stop: stopRoute()
         case .ring: settings.showRing.toggle()
-        case .pause, .play: music.toggle()
+        case .pause, .play:
+            music.toggle()
+            tellSong()
         case .next:
             music.next()
             tellSong()

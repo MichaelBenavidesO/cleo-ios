@@ -25,7 +25,7 @@ giro a giro en el tablero **Tripper Dash** de la Royal Enfield Guerrilla 450.
 | Viajes: recorrido, tiempo, velocidad máxima y dónde quedó la moto | ✅ sin probar en la moto |
 | Waze o Google Maps en el tablero | ❌ no se puede en iOS (abajo se explica) |
 | Leer mensajes de WhatsApp/SMS | ❌ iOS no lo permite |
-| Apple Music: canción siguiente, anterior y pausa en el menú del joystick (se activa en Ajustes) | ✅ sin probar en la moto |
+| Apple Music (se activa en Ajustes): el centro del joystick pasa el tablero al modo de música y ahí los lados cambian de canción; también está en el menú | ✅ sin probar en la moto |
 | Spotify | ❌ todavía no: exige registrar la app con Spotify |
 | Funcionar con la pantalla apagada | 🧪 en prueba: depende de que iOS deje codificar el video así |
 

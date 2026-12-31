@@ -43,6 +43,16 @@ struct DashMenu {
         case chosen(Entry)
     }
 
+    /// En el modo de música del tablero (el centro lo cambia), los lados y el centro van derecho a la canción, sin menú.
+    static func music(_ code: UInt8) -> Entry? {
+        switch code {
+        case 0x09: return .next
+        case 0x0A: return .previous
+        case 0x05: return .play
+        default: return nil
+        }
+    }
+
     static let seconds = 8.0
     private(set) var entries: [Entry] = []
     private(set) var marked = 0

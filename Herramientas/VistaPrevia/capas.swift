@@ -26,12 +26,27 @@ func rules() {
     check(SpeedCameras.ahead(at, heading: 0, list)?.camera == list[0], "yendo al norte, avisa la del norte")
     check(SpeedCameras.ahead(at, heading: 90, list) == nil, "yendo al oriente, no avisa ninguna")
     check(!SpeedCameras.looksRight("<html>error</html>"), "una página de error no es una lista")
+    // El mapa no se queda atrás de la moto: 15 m/s derecho al norte, a 4 cuadros por segundo.
+    let feed = DashMapFeed(), from = Spot(latitude: 6.25, longitude: -75.57), began = Date()
+    var behind = 0.0
+    for _ in 0..<8 {
+        let gone = Date().timeIntervalSince(began)
+        var input = MapInput()
+        input.fix = CLLocation(coordinate: Merc.ahead(from, 0, 15 * gone.rounded(.down)), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5,
+                               course: 0, speed: 15, timestamp: began.addingTimeInterval(gone.rounded(.down)))
+        _ = feed.scene(input)
+        if let eye = feed.eye { behind = Merc.metres(eye, Merc.ahead(from, 0, 15 * gone)) }
+        Thread.sleep(forTimeInterval: 0.25)
+    }
+    check(behind < 1, String(format: "el mapa va a %.1f m de la moto a 54 km/h", behind))
+
     var menu = DashMenu()
     let t = Date(), offer: () -> [DashMenu.Entry] = { [.stop, .own("Casa"), .fuel] }
     check(menu.press(.left, t, offer: offer) == .zoomOut && menu.press(.right, t, offer: offer) == .zoomIn && menu.press(.centre, t, offer: offer) == .none, "joystick: izquierda aleja y derecha acerca")
     _ = menu.press(.down, t, offer: offer); _ = menu.press(.right, t, offer: offer)
     check(menu.card(t)?.title == "Casa" && menu.press(.centre, t, offer: offer) == .chosen(.own("Casa")) && !menu.open(t), "joystick: abajo, derecha y centro eligen Casa")
     _ = menu.press(.down, t, offer: offer)
+    check(DashMenu.music(0x09) == .next && DashMenu.music(0x0A) == .previous && DashMenu.music(0x05) == .play && DashMenu.music(0x13) == nil && DashMenu.music(0x14) == nil, "joystick: en modo de música los lados cambian la canción y en el de mapa no")
     check(menu.card(t.addingTimeInterval(9)) == nil && menu.press(.centre, t.addingTimeInterval(9), offer: offer) == .none, "joystick: el menú se cierra solo y no elige nada")
     let step = RouteStep(type: 10, exit: 0, glyph: 0, instruction: "Gire a la derecha.", say: "Gire a la derecha.", street: "", beginIndex: 5, lengthM: 0, timeS: 0, isArrival: false)
     var voice = Prompts()

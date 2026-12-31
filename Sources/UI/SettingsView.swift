@@ -25,7 +25,7 @@ struct SettingsTab: View {
                     Line()
                     SwitchRow(title: "Clima", sub: "La temperatura, junto a la hora del tablero", on: $settings.showWeather)
                     Line()
-                    SwitchRow(title: "Apple Music", sub: "Cambiar de canción y pausar, en el menú del joystick", on: $settings.appleMusic)
+                    SwitchRow(title: "Apple Music", sub: "Joystick: el centro cambia a música y los lados cambian de canción", on: $settings.appleMusic)
                 }
                 ownMap(look)
                 Group2(title: "Apariencia") {
