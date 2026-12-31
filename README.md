@@ -48,7 +48,7 @@ el pico y placa. Mandan las señales de la vía.
 2. Sube esta carpeta completa al repositorio (con `git push`, o arrastrando los archivos en la web
    de GitHub con *Add file → Upload files*; incluye la carpeta oculta `.github`).
 3. Ve a la pestaña **Actions** del repositorio. Se ejecuta "Compilar IPA" (unos 5-10 minutos).
-4. Cuando termine en verde, el archivo `CleoBaquiano.ipa` está en **Releases → Última compilación**
+4. Cuando termine en verde, el archivo `Pato.ipa` está en **Releases → Pato para iPhone: última compilación**
    (o dentro de la ejecución, en *Artifacts*).
 5. Si sale en rojo: abre la ejecución, copia las líneas con `error:` y envíaselas a quien te ayuda
    con el código.
@@ -58,7 +58,7 @@ el pico y placa. Mandan las señales de la vía.
 1. Instala **iTunes** e **iCloud** desde la web de Apple (no la Microsoft Store) y luego
    [Sideloadly](https://sideloadly.io).
 2. Conecta el iPhone por cable y toca **Confiar en este computador**.
-3. Arrastra `CleoBaquiano.ipa` a Sideloadly, escribe tu Apple ID y dale a **Start**.
+3. Arrastra `Pato.ipa` a Sideloadly, escribe tu Apple ID y dale a **Start**.
 4. En el iPhone: **Ajustes → General → VPN y gestión de dispositivos** → confía en tu Apple ID.
 5. iOS 16 o superior: **Ajustes → Privacidad y seguridad → Modo de desarrollador** → activar y reiniciar.
 6. Con Apple ID gratis la app **caduca a los 7 días**: vuelve a pasarla con Sideloadly.
