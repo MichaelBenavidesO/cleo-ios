@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import MapKit
 import CoreLocation
 import UIKit
 
@@ -27,15 +26,16 @@ final class AppModel: NSObject, ObservableObject {
     private var session: DashSession?
     private var encoder: H264Encoder?
     private var navigator: Navigator?
-    private weak var map: MKMapView?
-    private var captureTimer: Timer?
+    /// El mapa propio de Cleo: qué se ve, y quién lo dibuja.
+    let painter = DashPainter()
+    private let follower = MapFollower()
+    private var frameTimer: Timer?
+    private var tileWork: Task<Void, Never>?
+    private var nearbyAt: Spot?
+    private var nearbyAsked = Date.distantPast
+    @Published var mapLoad: TileKeeper.Load?
     private var reconnectWork: DispatchWorkItem?
     private var destination: Place?
-    private var destinationPin: MKPointAnnotation?
-
-    private let zoomLevels: [Double] = [250, 400, 650, 1000, 1600, 2600, 4200]
-    private var zoomIndex = 2
-    private var lastHeading: Double = 0
     private var frameCount = 0
     private var lastReroute = Date.distantPast
     private var lastWeatherFetch = Date.distantPast
@@ -56,13 +56,8 @@ final class AppModel: NSObject, ObservableObject {
             self.locationAllowed = self.location.authorized
         }
         location.start()
+        startFrames()
         dlog("app", "Cleo para iPhone iniciada (iOS \(UIDevice.current.systemVersion), \(UIDevice.current.model))")
-    }
-
-    func attach(map: MKMapView) {
-        self.map = map
-        if let loc = location.last { moveCamera(loc, animated: false) }
-        if let route = route { showRouteOnMap(route) }
     }
 
     // MARK: Conexión con el Tripper
@@ -154,32 +149,43 @@ final class AppModel: NSObject, ObservableObject {
         }
         frameCount = 0
         session?.startStreaming()
-        let interval = 1.0 / Double(max(1, settings.fps))
-        let timer = Timer(timeInterval: interval, target: self, selector: #selector(captureFrame), userInfo: nil, repeats: true)
+        follower.opened()
+        startFrames()
+    }
+
+    private func startFrames() {
+        frameTimer?.invalidate()
+        let timer = Timer(timeInterval: 1.0 / Double(max(1, settings.fps)), target: self, selector: #selector(captureFrame),
+                          userInfo: nil, repeats: true)
         RunLoop.main.add(timer, forMode: .common)
-        captureTimer = timer
+        frameTimer = timer
     }
 
     private func stopVideo() {
-        captureTimer?.invalidate()
-        captureTimer = nil
         encoder?.stop()
         encoder = nil
     }
 
+    /// Un cuadro: se decide aquí qué se ve y se dibuja en otro hilo. Sin nada nuevo, el video repite el último.
     @objc private func captureFrame() {
-        guard appActive, let map = map, let encoder = encoder, map.bounds.width > 0 else { return }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = CGFloat(H264Encoder.width) / map.bounds.width
-        format.opaque = true
-        let renderer = UIGraphicsImageRenderer(bounds: map.bounds, format: format)
-        let image = renderer.image { _ in
-            _ = map.drawHierarchy(in: map.bounds, afterScreenUpdates: false)
+        guard appActive else { return }
+        var look = MapFollower.Look()
+        look.location = location.last
+        look.route = route
+        look.guidance = guiding ? guidance : nil
+        look.goal = destination?.coordinate
+        look.night = DayNight.isNight(settings.mapTheme)
+        let scene = follower.scene(look)
+        guard let encoder = encoder else {
+            if let scene = scene { painter.paint({ MapInk.draw(scene, $0) }, then: nil) }
+            return
         }
-        guard let cg = image.cgImage else { return }
-        encoder.encode(image: cg, timeMs: nowMs(), forceKeyframe: frameCount == 0)
+        let key = frameCount == 0
         frameCount += 1
-        if frameCount == 1 { dlog("video", "primer cuadro capturado (\(cg.width)x\(cg.height))") }
+        painter.paint(scene.map { scene in { MapInk.draw(scene, $0) } }) { image in
+            encoder.encode(image: image, timeMs: nowMs(), forceKeyframe: key)
+            if key { dlog("video", "primer cuadro dibujado (\(image.width)x\(image.height))") }
+        }
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
@@ -197,23 +203,21 @@ final class AppModel: NSObject, ObservableObject {
 
     private func dashButton(_ code: UInt8) {
         switch code {
-        case 0x14: zoom(by: -1)
-        case 0x13: zoom(by: 1)
+        case 0x14: zoom(by: 1)
+        case 0x13: zoom(by: -1)
         default: break
         }
     }
 
-    func zoom(by step: Int) {
-        zoomIndex = min(max(zoomIndex + step, 0), zoomLevels.count - 1)
-        if let loc = location.last { moveCamera(loc, animated: true) }
-    }
+    /// Positivo acerca, negativo aleja; nil vuelve al zoom automático.
+    func zoom(by step: Int?) { follower.zoom(by: step) }
 
     // MARK: Ubicación y guía
 
     private func locationChanged(_ loc: CLLocation) {
         locationAllowed = true
-        if loc.course >= 0 && loc.speed > 1.5 { lastHeading = loc.course }
-        moveCamera(loc, animated: true)
+        SunPlace.save(loc.coordinate)
+        if route == nil { keepNearby(loc.coordinate) }
         refreshStatus(loc)
 
         if guiding, let navigator = navigator {
@@ -262,12 +266,34 @@ final class AppModel: NSObject, ObservableObject {
         if !settings.showWeather { weatherShared.set(nil) }
     }
 
-    private func moveCamera(_ loc: CLLocation, animated: Bool) {
-        guard let map = map else { return }
-        let distance = zoomLevels[zoomIndex]
-        let center = Geo.offset(loc.coordinate, meters: distance * 0.22, bearing: lastHeading)
-        let camera = MKMapCamera(lookingAtCenter: center, fromDistance: distance, pitch: 35, heading: lastHeading)
-        map.setCamera(camera, animated: animated)
+    /// Guarda solas las calles de alrededor: así hay mapa desde el primer momento, antes del tablero y sin señal.
+    private func keepNearby(_ here: Spot) {
+        guard tileWork == nil, Date().timeIntervalSince(nearbyAsked) > 30 else { return }
+        if let at = nearbyAt, World.distance(at, here) < 1_200 { return }
+        nearbyAsked = Date()
+        let keys = Tiles.around(here, km: 2)
+        tileWork = Task { [weak self] in
+            await TileKeeper.shared.download(keys) { _ in }
+            if Task.isCancelled { return }
+            let whole = keys.allSatisfy { TileKeeper.shared.has($0) }
+            await MainActor.run {
+                if whole { self?.nearbyAt = here }
+                self?.tileWork = nil
+            }
+        }
+    }
+
+    /// Trae al teléfono el mapa de toda la ruta.
+    private func keepMap(of r: Route) {
+        tileWork?.cancel()
+        mapLoad = nil
+        tileWork = Task { [weak self] in
+            await TileKeeper.shared.download(Tiles.along(r)) { load in
+                DispatchQueue.main.async { if self?.route?.id == r.id { self?.mapLoad = load } }
+            }
+            if Task.isCancelled { return }
+            await MainActor.run { self?.tileWork = nil }
+        }
     }
 
     // MARK: Búsqueda y ruta
@@ -339,22 +365,16 @@ final class AppModel: NSObject, ObservableObject {
     private func applyRoute(_ r: Route) {
         route = r
         if guiding { navigator = Navigator(route: r) }
-        showRouteOnMap(r)
+        keepMap(of: r)
     }
 
-    private func showRouteOnMap(_ r: Route) {
-        guard let map = map else { return }
-        map.removeOverlays(map.overlays)
-        if let pin = destinationPin { map.removeAnnotation(pin) }
-        let line = MKPolyline(coordinates: r.points, count: r.points.count)
-        map.addOverlay(line)
-        if let last = r.points.last {
-            let pin = MKPointAnnotation()
-            pin.coordinate = last
-            pin.title = r.destinationName
-            map.addAnnotation(pin)
-            destinationPin = pin
-        }
+    /// Quita la ruta y para la descarga de su mapa.
+    private func dropRoute() {
+        route = nil
+        destination = nil
+        mapLoad = nil
+        tileWork?.cancel()
+        tileWork = nil
     }
 
     func startGuidance() {
@@ -373,15 +393,10 @@ final class AppModel: NSObject, ObservableObject {
         guiding = false
         navigator = nil
         guidance = nil
-        route = nil
+        dropRoute()
         arrivedAt = nil
         navShared.set(nil)
         titleShared.set("Cleo")
-        if let map = map {
-            map.removeOverlays(map.overlays)
-            if let pin = destinationPin { map.removeAnnotation(pin) }
-        }
-        destinationPin = nil
         if !wantConnected {
             location.allowBackground(false)
             UIApplication.shared.isIdleTimerDisabled = false
@@ -390,13 +405,6 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func cancelRoute() {
-        if guiding { stopGuidance() } else {
-            route = nil
-            if let map = map {
-                map.removeOverlays(map.overlays)
-                if let pin = destinationPin { map.removeAnnotation(pin) }
-            }
-            destinationPin = nil
-        }
+        if guiding { stopGuidance() } else { dropRoute() }
     }
 }

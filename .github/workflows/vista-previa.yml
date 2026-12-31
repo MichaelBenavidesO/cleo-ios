@@ -1,0 +1,37 @@
+name: Vista previa del tablero
+
+# Dibuja en un Mac los cuadros que van al Tripper, para verlos sin iPhone ni moto.
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dibujar:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar
+        run: |
+          swiftc -O -swift-version 5 -o vista \
+            Herramientas/VistaPrevia/*.swift Sources/Map/*.swift Sources/Nav/Route.swift Sources/Nav/Navigator.swift \
+            Sources/Util/Net.swift Sources/Util/Log.swift Sources/Dash/DashCommands.swift Sources/Dash/K1G.swift Sources/Dash/DashCrypto.swift \
+            2>&1 | grep -E "error|warning: unre" || test -x vista
+      - name: Dibujar
+        run: ./vista
+      - name: Mostrar las imágenes en el registro (base64)
+        if: always()
+        run: |
+          for f in salida/*.png; do
+            echo "PNG-INICIO $(basename "$f")"
+            base64 -i "$f" | fold -w 4000
+            echo "PNG-FIN"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vista-previa
+          path: salida/*.png

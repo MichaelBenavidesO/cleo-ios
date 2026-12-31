@@ -41,6 +41,16 @@ struct SettingsView: View {
                     Text("Lo probado en Android: 4 fps a 400 kbps. Si el tablero se congela, baja a 2 fps o 200 kbps.")
                 }
 
+                Section {
+                    Picker("Tema", selection: $settings.mapTheme) {
+                        ForEach(MapTheme.allCases) { theme in Text(theme.label).tag(theme) }
+                    }
+                } header: {
+                    Text("Mapa")
+                } footer: {
+                    Text("\(settings.mapTheme.about). Mapa: OpenFreeMap © OpenMapTiles, datos © colaboradores de OpenStreetMap.")
+                }
+
                 Section("Ruta") {
                     Toggle("Evitar autopistas", isOn: $settings.avoidHighways)
                     Toggle("Evitar caminos sin pavimentar", isOn: $settings.excludeUnpaved)

@@ -11,6 +11,11 @@ struct GuidanceInfo {
     var glyph: Int
     var offRoute: Bool
     var arrived: Bool
+    /// Los metros recorridos de la ruta, lo lejos que se está de ella y el metro donde se hace lo próximo.
+    var progressM = 0.0
+    var offM = 0.0
+    var turnAtM: Double?
+    var step: RouteStep?
 }
 
 /// Sigue la posición sobre la ruta y calcula la próxima maniobra.
@@ -19,6 +24,7 @@ final class Navigator {
     private var segment = 0
     private var offCount = 0
     private(set) var arrived = false
+    private var goodProgress = 0.0
 
     init(route: Route) {
         self.route = route
@@ -53,8 +59,10 @@ final class Navigator {
         let progress = route.cumulative[best.index] + segLen * best.t
         let remaining = max(0, route.lengthM - progress)
 
-        // La próxima maniobra es la primera que empieza más adelante del punto actual.
-        let next = route.steps.first { $0.beginIndex > best.index } ?? route.steps.last!
+        if offCount == 0 { goodProgress = progress }
+
+        // La próxima maniobra es la primera que pide hacer algo más adelante del punto actual.
+        let next = route.steps.first { $0.beginIndex > best.index && $0.matters } ?? route.steps.last!
         let turnAt = route.cumulative[min(next.beginIndex, route.cumulative.count - 1)]
         let toTurn = max(0, turnAt - progress)
 
@@ -69,7 +77,11 @@ final class Navigator {
             remainingS: remainingTime,
             glyph: offCount >= 3 ? Glyphs.recalculating : next.glyph,
             offRoute: offCount >= 3,
-            arrived: arrived)
+            arrived: arrived,
+            progressM: goodProgress,
+            offM: best.dist,
+            turnAtM: next.matters ? turnAt : nil,
+            step: next)
     }
 
     /// La guía como la espera el tablero.

@@ -2,6 +2,10 @@ import Foundation
 import CoreLocation
 
 struct RouteStep {
+    /// El número de maniobra de Valhalla.
+    let type: Int
+    /// La salida de la glorieta; 0 si no es una.
+    let exit: Int
     let glyph: Int
     let instruction: String
     let street: String
@@ -9,9 +13,13 @@ struct RouteStep {
     let lengthM: Double
     let timeS: Double
     let isArrival: Bool
+
+    /// Falso cuando no hay nada que hacer: la calle solo cambia de nombre o se sigue derecho.
+    var matters: Bool { ![0, 1, 2, 3, 7, 8, 17, 22, 25].contains(type) }
 }
 
 struct Route {
+    let id = UUID()
     let points: [CLLocationCoordinate2D]
     /// Distancia acumulada (m) hasta cada punto.
     let cumulative: [Double]
@@ -108,6 +116,8 @@ enum Valhalla {
             for m in leg.maneuvers {
                 let street = m.street_names?.first ?? m.begin_street_names?.first ?? ""
                 steps.append(RouteStep(
+                    type: m.type,
+                    exit: m.roundabout_exit_count ?? 0,
                     glyph: Glyphs.forValhalla(type: m.type, roundaboutExit: m.roundabout_exit_count),
                     instruction: m.instruction,
                     street: street,
