@@ -80,7 +80,7 @@ struct CleoScreen: View {
 
     private func bar(_ look: Look) -> some View {
         HStack(spacing: 10) {
-            BrandIcon(size: 38)
+            BrandIcon(size: 42)
             Text("Pato").font(.cleo(26, .bold, fixed: true)).foregroundColor(look.words)
             Spacer()
         }

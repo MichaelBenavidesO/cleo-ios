@@ -169,15 +169,15 @@ struct Icon: View {
     }
 }
 
-/// La marca de Cleo: la C naranja con la aguja.
+/// El pato con casco y gafas, dibujado igual en el ícono (Herramientas/icono.py).
 struct BrandIcon: View {
     let size: CGFloat
-    private static let body0 = Path { p in
+    private static let duck = Path { p in
         p.move(to: CGPoint(x: 8, y: 48))
         p.addCurve(to: CGPoint(x: 36, y: 55), control1: CGPoint(x: 12, y: 58), control2: CGPoint(x: 24, y: 59))
         p.addCurve(to: CGPoint(x: 47, y: 47), control1: CGPoint(x: 42, y: 53), control2: CGPoint(x: 46, y: 51))
-        p.addCurve(to: CGPoint(x: 71, y: 47), control1: CGPoint(x: 56, y: 52), control2: CGPoint(x: 68, y: 53))
-        p.addCurve(to: CGPoint(x: 87, y: 72), control1: CGPoint(x: 80, y: 55), control2: CGPoint(x: 89, y: 61))
+        p.addCurve(to: CGPoint(x: 70, y: 45), control1: CGPoint(x: 56, y: 52), control2: CGPoint(x: 66, y: 51))
+        p.addCurve(to: CGPoint(x: 87, y: 72), control1: CGPoint(x: 73, y: 53), control2: CGPoint(x: 89, y: 58))
         p.addCurve(to: CGPoint(x: 48, y: 90), control1: CGPoint(x: 84, y: 85), control2: CGPoint(x: 68, y: 90))
         p.addCurve(to: CGPoint(x: 8, y: 48), control1: CGPoint(x: 24, y: 90), control2: CGPoint(x: 7, y: 76))
         p.closeSubpath()
@@ -195,17 +195,54 @@ struct BrandIcon: View {
         p.addCurve(to: CGPoint(x: 78, y: 29), control1: CGPoint(x: 80, y: 37), control2: CGPoint(x: 80, y: 33))
         p.closeSubpath()
     }
+    private static let helmet = Path { p in
+        p.move(to: CGPoint(x: 35, y: 40))
+        p.addCurve(to: CGPoint(x: 60, y: 6), control1: CGPoint(x: 31, y: 20), control2: CGPoint(x: 43, y: 6))
+        p.addCurve(to: CGPoint(x: 86, y: 25), control1: CGPoint(x: 74, y: 6), control2: CGPoint(x: 84, y: 14))
+        p.addCurve(to: CGPoint(x: 59, y: 27), control1: CGPoint(x: 76, y: 23), control2: CGPoint(x: 66, y: 24))
+        p.addCurve(to: CGPoint(x: 50, y: 48), control1: CGPoint(x: 58, y: 35), control2: CGPoint(x: 56, y: 43))
+        p.addCurve(to: CGPoint(x: 35, y: 40), control1: CGPoint(x: 43, y: 49), control2: CGPoint(x: 37, y: 46))
+        p.closeSubpath()
+    }
+    private static let stripe = Path { p in
+        p.move(to: CGPoint(x: 41, y: 16))
+        p.addCurve(to: CGPoint(x: 80, y: 13), control1: CGPoint(x: 50, y: 10), control2: CGPoint(x: 66, y: 10))
+        p.addCurve(to: CGPoint(x: 84, y: 19), control1: CGPoint(x: 82, y: 15), control2: CGPoint(x: 83, y: 17))
+        p.addCurve(to: CGPoint(x: 37, y: 23), control1: CGPoint(x: 68, y: 15), control2: CGPoint(x: 50, y: 16))
+        p.addCurve(to: CGPoint(x: 41, y: 16), control1: CGPoint(x: 38, y: 20), control2: CGPoint(x: 39, y: 18))
+        p.closeSubpath()
+    }
+    private static let strap = Path { p in
+        p.move(to: CGPoint(x: 35, y: 31))
+        p.addCurve(to: CGPoint(x: 64, y: 28), control1: CGPoint(x: 44, y: 29), control2: CGPoint(x: 54, y: 28))
+        p.addCurve(to: CGPoint(x: 64, y: 36), control1: CGPoint(x: 65, y: 31), control2: CGPoint(x: 65, y: 33))
+        p.addCurve(to: CGPoint(x: 35, y: 39), control1: CGPoint(x: 54, y: 35), control2: CGPoint(x: 44, y: 36))
+        p.addCurve(to: CGPoint(x: 35, y: 31), control1: CGPoint(x: 34, y: 36), control2: CGPoint(x: 34, y: 34))
+        p.closeSubpath()
+    }
+    private static let dark = Color(red: 0.06, green: 0.13, blue: 0.11)
+    private static let leather = Color(red: 0.35, green: 0.22, blue: 0.14)
+
+    private static func disk(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ tall: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: x - r, y: y - tall, width: r * 2, height: tall * 2))
+    }
 
     var body: some View {
         Canvas { ctx, _ in
             ctx.scaleBy(x: size / 100, y: size / 100)
-            ctx.translateBy(x: -2, y: 0)
-            let yellow = GraphicsContext.Shading.color(Color(red: 1, green: 0.82, blue: 0.25))
+            ctx.translateBy(x: -2, y: 2)
+            let yellow = Color(red: 1, green: 0.82, blue: 0.25)
             ctx.fill(Self.beak, with: .color(Look.orange))
-            ctx.fill(Self.body0, with: yellow)
-            ctx.fill(Path(ellipseIn: CGRect(x: 40, y: 13, width: 42, height: 42)), with: yellow)
+            ctx.fill(Self.duck, with: .color(yellow))
+            ctx.fill(Self.disk(61, 34, 21, 21), with: .color(yellow))
             ctx.fill(Self.wing, with: .color(Color(red: 0.94, green: 0.71, blue: 0.16)))
-            ctx.fill(Path(ellipseIn: CGRect(x: 63, y: 25, width: 8, height: 8)), with: .color(Color(red: 0.06, green: 0.13, blue: 0.11)))
+            ctx.fill(Self.helmet, with: .color(Color(red: 0.85, green: 0.26, blue: 0.16)))
+            ctx.fill(Self.stripe, with: .color(Color(red: 0.95, green: 0.94, blue: 0.9)))
+            ctx.fill(Self.strap, with: .color(Self.leather))
+            ctx.fill(Self.disk(71, 32, 13, 11), with: .color(Self.leather))
+            ctx.fill(Self.disk(71, 32, 10, 8), with: .color(Color(red: 0.65, green: 0.87, blue: 0.92)))
+            ctx.fill(Self.disk(73, 32.5, 3.6, 3.6), with: .color(Self.dark))
+            ctx.fill(Self.disk(66, 28.5, 2.2, 1.7), with: .color(.white))
         }
         .frame(width: size, height: size).accessibilityHidden(true)
     }
