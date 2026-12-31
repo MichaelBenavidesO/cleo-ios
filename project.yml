@@ -13,7 +13,7 @@ targets:
     info:
       path: Support/Info.plist
       properties:
-        CFBundleDisplayName: Cleo
+        CFBundleDisplayName: Pato
         CFBundleShortVersionString: "0.3.0"
         CFBundleVersion: "3"
         UILaunchScreen: {}
@@ -24,10 +24,10 @@ targets:
           - audio
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        NSLocationWhenInUseUsageDescription: "Cleo usa tu ubicación para guiarte y mostrar el mapa en el Tripper."
-        NSLocationAlwaysAndWhenInUseUsageDescription: "Cleo usa tu ubicación para seguir guiándote con la pantalla bloqueada."
-        NSAppleMusicUsageDescription: "Cleo cambia de canción y pausa la música desde el joystick de la moto."
-        NSLocalNetworkUsageDescription: "Cleo se comunica con el tablero Tripper de la moto por su Wi-Fi."
+        NSLocationWhenInUseUsageDescription: "Pato usa tu ubicación para guiarte y mostrar el mapa en el Tripper."
+        NSLocationAlwaysAndWhenInUseUsageDescription: "Pato usa tu ubicación para seguir guiándote con la pantalla bloqueada."
+        NSAppleMusicUsageDescription: "Pato cambia de canción y pausa la música desde el joystick de la moto."
+        NSLocalNetworkUsageDescription: "Pato se comunica con el tablero Tripper de la moto por su Wi-Fi."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cleobaquiano.ios

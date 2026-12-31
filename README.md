@@ -1,4 +1,4 @@
-# Cleo para iPhone (versión de prueba 0.3)
+# Pato para iPhone (versión de prueba 0.3)
 
 Port para iOS de [Cleo Baquiano](https://github.com/Afecheverri/Cleo-Baquiano) (Android): muestra mapa y guía
 giro a giro en el tablero **Tripper Dash** de la Royal Enfield Guerrilla 450.
@@ -10,7 +10,7 @@ giro a giro en el tablero **Tripper Dash** de la Royal Enfield Guerrilla 450.
 | Función | Estado |
 |---|---|
 | Conexión cifrada con el Tripper (RSA + AES, igual que Android) | ✅ probada en la moto |
-| Mapa propio de Cleo en el tablero (video H.264 528×304, 4 fps) | ✅ el envío está probado; **el dibujo nuevo, sin probar en la moto** |
+| Mapa propio de Pato en el tablero (video H.264 528×304, 4 fps) | ✅ el envío está probado; **el dibujo nuevo, sin probar en la moto** |
 | Tema del mapa: Automático (según el sol), Día o Noche | ✅ sin probar en la moto |
 | Mapa sin señal: guarda solas las calles de la ruta y de alrededor | ✅ sin probar en la moto |
 | Tarjeta del giro arriba del mapa, hora de llegada y distancia que falta | ✅ sin probar en la moto |
@@ -34,7 +34,7 @@ giro a giro en el tablero **Tripper Dash** de la Royal Enfield Guerrilla 450.
 En Android, Cleo se hace pasar por el equipo de un carro con Android Auto: Waze y Google Maps le mandan su
 pantalla y Cleo la reenvía al tablero. En el iPhone eso sería CarPlay, y CarPlay solo le habla a equipos con un
 chip de autenticación certificado por Apple. Tampoco hay forma de que una app lea la pantalla de otra y la
-siga enviando desde el fondo. Por eso en iOS Cleo usa siempre su mapa propio.
+siga enviando desde el fondo. Por eso en iOS Pato usa siempre su mapa propio.
 
 ### Sobre los radares
 
@@ -65,7 +65,7 @@ el pico y placa. Mandan las señales de la vía.
 
 ## 3. Primera prueba en la moto
 
-1. Abre Cleo → **Ajustes** (abajo) → **Wi-Fi del tablero** → escribe el nombre exacto del Wi-Fi del Tripper (`RE_…`).
+1. Abre Pato → **Ajustes** (abajo) → **Wi-Fi del tablero** → escribe el nombre exacto del Wi-Fi del Tripper (`RE_…`).
    Lo ves en Ajustes → Wi-Fi del iPhone con la moto encendida.
 2. Acepta los permisos: **Ubicación** (mientras se usa) y **Red local** (¡importante!).
 3. Con la moto encendida: **Ajustes del iPhone → Wi-Fi → `RE_…`**, clave `12345678`.
@@ -76,12 +76,12 @@ el pico y placa. Mandan las señales de la vía.
 6. Toca **¿A dónde vas?**, escribe el lugar y elígelo: la guía arranca sola. Casa, Trabajo y Gasolina salen con un toque.
 7. Antes de salir a una vía sin señal, espera a que diga **Mapa guardado: funciona sin señal**.
 8. Pantalla apagada: antes de salir, en casa, usa **Ajustes → Avanzado → Probar con la pantalla apagada**. Si dice
-   **Funciona**, puedes apagarla con el botón lateral después de conectar; no cierres Cleo. Si dice que no, déjala
+   **Funciona**, puedes apagarla con el botón lateral después de conectar; no cierres Pato. Si dice que no, déjala
    prendida con el brillo bajo.
 
 ## 4. Qué enviar después de cada prueba
 
-En Cleo ve a **Ajustes → Registro → Copiar** y pégalo en el chat, junto con fotos del tablero y:
+En Pato ve a **Ajustes → Registro → Copiar** y pégalo en el chat, junto con fotos del tablero y:
 
 - ¿Qué mostró el tablero? (nada, "conectado", pantalla negra, mapa congelado, mapa en movimiento…)
 - ¿Salió arriba la tarjeta del giro, y desapareció la burbuja del tablero?

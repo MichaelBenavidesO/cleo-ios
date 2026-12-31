@@ -42,7 +42,7 @@ struct TripsTab: View {
                         picked = nil
                     }
                 }
-                Text("Cleo guarda el recorrido mientras está con el tablero o guiando. Todo se queda en tu teléfono.")
+                Text("Pato guarda el recorrido mientras está con el tablero o guiando. Todo se queda en tu teléfono.")
                     .font(.cleo(14)).foregroundColor(look.soft).frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
@@ -84,7 +84,7 @@ private struct TripCard: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(trip.map { TripsTab.day($0.start) } ?? "Tu próximo viaje").font(.cleo(20, .bold)).foregroundColor(Look.ivory)
-                    Text(trip.map { $0.start.formatted(date: .omitted, time: .shortened) } ?? "Sale aquí cuando ruedes con Cleo").font(.cleo(14)).foregroundColor(Look.mist)
+                    Text(trip.map { $0.start.formatted(date: .omitted, time: .shortened) } ?? "Sale aquí cuando ruedes con Pato").font(.cleo(14)).foregroundColor(Look.mist)
                 }
                 .padding(.leading, 20).padding(.top, 18).padding(.trailing, 90)
             }

@@ -80,9 +80,8 @@ struct CleoScreen: View {
 
     private func bar(_ look: Look) -> some View {
         HStack(spacing: 10) {
-            BrandIcon(size: 34, words: look.words)
-            Text("Cleo").font(.cleo(26, .bold, fixed: true)).foregroundColor(look.words)
-            Text("Baquiano").font(.cleo(22, .bold, fixed: true)).foregroundColor(look.soft)
+            BrandIcon(size: 38)
+            Text("Pato").font(.cleo(26, .bold, fixed: true)).foregroundColor(look.words)
             Spacer()
         }
         .padding(.horizontal, 20).padding(.vertical, 8)
@@ -169,7 +168,7 @@ private struct HomeTab: View {
             RideLine(item: .wifi, title: "Wi-Fi del tablero", icon: .system("wifi"), good: wifi, needed: true,
                      say: wifi ? "\(settings.ssid). Únete a esa red en Ajustes del iPhone" : "Falta escribir el nombre de la red (RE_…)"),
             RideLine(item: .place, title: "Ubicación", icon: .pin, good: model.locationAllowed, needed: true,
-                     say: model.locationAllowed ? "Con permiso" : "Cleo no tiene permiso para ver tu ubicación"),
+                     say: model.locationAllowed ? "Con permiso" : "Pato no tiene permiso para ver tu ubicación"),
             RideLine(item: .map, title: "Mapa sin señal", icon: .system("map"), good: load.map { $0.full }, needed: false,
                      say: load?.words ?? "Al elegir un destino, su mapa se guarda en el teléfono"),
             RideLine(item: .battery, title: "Batería", icon: .battery, good: power, needed: false,
@@ -200,7 +199,7 @@ private struct HomeTab: View {
         let (head, line): (String, String) = {
             switch model.dashState {
             case .streaming: return ("En marcha", "Pantalla apagada: haz primero la prueba en Ajustes → Avanzado")
-            case .failed(let why): return ("No se pudo conectar", "\(why). Cleo lo vuelve a intentar")
+            case .failed(let why): return ("No se pudo conectar", "\(why). Pato lo vuelve a intentar")
             case .idle where !model.wantConnected: return ("Todo listo para salir", "Pon el contacto, únete al Wi-Fi \(settings.ssid) y toca Conectar")
             default: return ("Conectando con el tablero", model.dashState.label)
             }

@@ -70,7 +70,7 @@ final class AppModel: NSObject, ObservableObject {
     private let navShared = Locked<DashNav?>(nil)
     private let statusShared = Locked<PhoneStatus?>(nil)
     private let weatherShared = Locked<DashWeather?>(nil)
-    private let titleShared = Locked<String>("Cleo")
+    private let titleShared = Locked<String>("Pato")
 
     override init() {
         super.init()
@@ -83,7 +83,7 @@ final class AppModel: NSObject, ObservableObject {
         location.start()
         startMapTimer()
         TileKeeper.shared.tidy()
-        dlog("app", "Cleo para iPhone iniciada (iOS \(UIDevice.current.systemVersion), \(UIDevice.current.model))")
+        dlog("app", "Pato para iPhone iniciada (iOS \(UIDevice.current.systemVersion), \(UIDevice.current.model))")
     }
 
     // MARK: Conexión con el Tripper
@@ -326,7 +326,7 @@ final class AppModel: NSObject, ObservableObject {
         testingScreen = true
         frameCount = 0
         location.allowBackground(true)
-        screenTest = "Ahora apaga la pantalla con el botón lateral, espera 30 segundos y vuelve a Cleo."
+        screenTest = "Ahora apaga la pantalla con el botón lateral, espera 30 segundos y vuelve a Pato."
         dlog("pantalla", "empieza la prueba de la pantalla apagada")
     }
 
@@ -514,7 +514,7 @@ final class AppModel: NSObject, ObservableObject {
     func findRoute() {
         guard let place = destination else { return }
         guard location.authorized else {
-            routeTrouble = "Cleo no tiene permiso para ver tu ubicación. Elige «Mientras se usa la app» y «Ubicación exacta»."
+            routeTrouble = "Pato no tiene permiso para ver tu ubicación. Elige «Mientras se usa la app» y «Ubicación exacta»."
             return
         }
         guard let from = location.last else {
@@ -611,7 +611,7 @@ final class AppModel: NSObject, ObservableObject {
         prompts = Prompts()
         guiding = true
         arrivedAt = nil
-        titleShared.set(destination?.name ?? "Cleo")
+        titleShared.set(destination?.name ?? "Pato")
         location.allowBackground(true)
         UIApplication.shared.isIdleTimerDisabled = true
         if let loc = location.last { locationChanged(loc) }
@@ -624,7 +624,7 @@ final class AppModel: NSObject, ObservableObject {
         guidance = nil
         arrivedAt = nil
         navShared.set(nil)
-        titleShared.set("Cleo")
+        titleShared.set("Pato")
         if !wantConnected {
             location.allowBackground(false)
             UIApplication.shared.isIdleTimerDisabled = false

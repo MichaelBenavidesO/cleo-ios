@@ -17,7 +17,7 @@ struct SettingsTab: View {
                 DashPreviewCard()
                 wifi(look)
                 Group2(title: "En el tablero") {
-                    SwitchRow(title: "Giro arriba", sub: "La tarjeta de Cleo en vez de la burbuja del tablero", on: $settings.cardOnTop)
+                    SwitchRow(title: "Giro arriba", sub: "La tarjeta de Pato en vez de la burbuja del tablero", on: $settings.cardOnTop)
                     Line()
                     SwitchRow(title: "Cámaras", sub: "Los radares en el mapa, con aviso 500 m antes", on: $settings.showCameras)
                     Line()
@@ -108,7 +108,7 @@ struct SettingsTab: View {
         }
         .disabled(model.wantConnected)
         Line()
-        SegmentRow(title: "Envío de comandos", sub: "En Automático, Cleo pasa sola a Directo si el tablero no contesta",
+        SegmentRow(title: "Envío de comandos", sub: "En Automático, Pato pasa solo a Directo si el tablero no contesta",
                    options: [(SendMode.auto, "Automático"), (.broadcast, "Broadcast"), (.direct, "Directo")], chosen: $settings.sendMode)
         Line()
         SegmentRow(title: "Cuadros por segundo", sub: "Lo probado es 4. Si el tablero se congela, baja a 2", options: [2, 4, 6].map { ($0, "\($0)") }, chosen: $settings.fps)
@@ -123,7 +123,7 @@ struct SettingsTab: View {
     private func about(_ look: Look) -> some View {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         return Text("""
-        Cleo para iPhone \(version). Versión no oficial, portada de Cleo Baquiano (Afecheverri) y REau (Murkiriel), con licencia AGPL-3.0. Sin relación con Royal Enfield.
+        Pato para iPhone \(version). Versión no oficial, portada de Cleo Baquiano (Afecheverri) y REau (Murkiriel), con licencia AGPL-3.0. Sin relación con Royal Enfield.
 
         Mapa: OpenFreeMap © OpenMapTiles, datos y radares © colaboradores de OpenStreetMap (los radares, por Overpass: puede faltar alguno). Rutas: Valhalla, servidor de FOSSGIS. Búsqueda: Apple. Clima: Open-Meteo. Letra: Hanken Grotesk.
         """)

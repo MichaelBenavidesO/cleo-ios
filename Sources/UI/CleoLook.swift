@@ -172,16 +172,40 @@ struct Icon: View {
 /// La marca de Cleo: la C naranja con la aguja.
 struct BrandIcon: View {
     let size: CGFloat
-    let words: Color
-    private static let ring = Strokes.path("M60.7,28.9 A26,26 0 1,0 79.1,60.7")
-    private static let needle = Strokes.path("M84.3,36.5 L57.2,59.6 L42,61 L50.8,48.4 Z")
+    private static let body0 = Path { p in
+        p.move(to: CGPoint(x: 8, y: 48))
+        p.addCurve(to: CGPoint(x: 36, y: 55), control1: CGPoint(x: 12, y: 58), control2: CGPoint(x: 24, y: 59))
+        p.addCurve(to: CGPoint(x: 47, y: 47), control1: CGPoint(x: 42, y: 53), control2: CGPoint(x: 46, y: 51))
+        p.addCurve(to: CGPoint(x: 71, y: 47), control1: CGPoint(x: 56, y: 52), control2: CGPoint(x: 68, y: 53))
+        p.addCurve(to: CGPoint(x: 87, y: 72), control1: CGPoint(x: 80, y: 55), control2: CGPoint(x: 89, y: 61))
+        p.addCurve(to: CGPoint(x: 48, y: 90), control1: CGPoint(x: 84, y: 85), control2: CGPoint(x: 68, y: 90))
+        p.addCurve(to: CGPoint(x: 8, y: 48), control1: CGPoint(x: 24, y: 90), control2: CGPoint(x: 7, y: 76))
+        p.closeSubpath()
+    }
+    private static let wing = Path { p in
+        p.move(to: CGPoint(x: 28, y: 67))
+        p.addCurve(to: CGPoint(x: 61, y: 67), control1: CGPoint(x: 36, y: 60), control2: CGPoint(x: 52, y: 62))
+        p.addCurve(to: CGPoint(x: 28, y: 67), control1: CGPoint(x: 56, y: 81), control2: CGPoint(x: 36, y: 82))
+        p.closeSubpath()
+    }
+    private static let beak = Path { p in
+        p.move(to: CGPoint(x: 78, y: 29))
+        p.addCurve(to: CGPoint(x: 96, y: 35), control1: CGPoint(x: 85, y: 26), control2: CGPoint(x: 95, y: 30))
+        p.addCurve(to: CGPoint(x: 78, y: 41), control1: CGPoint(x: 95, y: 41), control2: CGPoint(x: 86, y: 43))
+        p.addCurve(to: CGPoint(x: 78, y: 29), control1: CGPoint(x: 80, y: 37), control2: CGPoint(x: 80, y: 33))
+        p.closeSubpath()
+    }
 
     var body: some View {
         Canvas { ctx, _ in
-            ctx.scaleBy(x: size / 64, y: size / 64)
-            ctx.translateBy(x: -22, y: -22)
-            ctx.stroke(Path(Self.ring), with: .color(Look.orange), style: StrokeStyle(lineWidth: 12))
-            ctx.fill(Path(Self.needle), with: .color(words))
+            ctx.scaleBy(x: size / 100, y: size / 100)
+            ctx.translateBy(x: -2, y: 0)
+            let yellow = GraphicsContext.Shading.color(Color(red: 1, green: 0.82, blue: 0.25))
+            ctx.fill(Self.beak, with: .color(Look.orange))
+            ctx.fill(Self.body0, with: yellow)
+            ctx.fill(Path(ellipseIn: CGRect(x: 40, y: 13, width: 42, height: 42)), with: yellow)
+            ctx.fill(Self.wing, with: .color(Color(red: 0.94, green: 0.71, blue: 0.16)))
+            ctx.fill(Path(ellipseIn: CGRect(x: 63, y: 25, width: 8, height: 8)), with: .color(Color(red: 0.06, green: 0.13, blue: 0.11)))
         }
         .frame(width: size, height: size).accessibilityHidden(true)
     }
