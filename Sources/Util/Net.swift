@@ -22,11 +22,14 @@ enum NetError: LocalizedError {
 /// Peticiones a internet. El Wi-Fi del Tripper no tiene internet: si la vía normal falla,
 /// se intenta forzando los datos móviles (NWConnection con interfaz celular).
 enum Net {
-    static func fetch(_ request: URLRequest, timeout: TimeInterval = 10) async throws -> Data {
+    static func fetch(_ request: URLRequest, timeout: TimeInterval = 10, quiet: Bool = false) async throws -> Data {
         do {
             return try await viaURLSession(request, timeout: timeout)
+        } catch NetError.http(let code) where (400..<500).contains(code) {
+            // El servidor contestó: no tiene sentido repetir por datos móviles.
+            throw NetError.http(code)
         } catch {
-            dlog("red", "falló la vía normal (\(error.localizedDescription)); probando por datos móviles")
+            if !quiet { dlog("red", "falló la vía normal (\(error.localizedDescription)); probando por datos móviles") }
             return try await CellularHTTP.send(request, timeout: timeout + 5)
         }
     }

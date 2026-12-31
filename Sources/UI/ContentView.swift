@@ -48,8 +48,8 @@ struct ContentView: View {
 
     private var dashPreview: some View {
         VStack(spacing: 6) {
-            DashMapView(model: model)
-                .frame(width: 264, height: 152)
+            DashMapView(preview: model.preview)
+                .frame(width: 330, height: 190)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.gray.opacity(0.5), lineWidth: 1))
             HStack(spacing: 16) {

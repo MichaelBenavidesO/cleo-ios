@@ -11,6 +11,12 @@ struct GuidanceInfo {
     var glyph: Int
     var offRoute: Bool
     var arrived: Bool
+    /// Metros de la ruta ya recorridos (para el mapa: el tramo gris y la cámara que sigue la ruta).
+    var progressM: Double = 0
+    /// El metro de la ruta donde está la próxima maniobra (la flecha blanca del mapa).
+    var turnAtM: Double = 0
+    /// Qué tan lejos de la ruta está el teléfono, en metros.
+    var offM: Double = 0
 }
 
 /// Sigue la posición sobre la ruta y calcula la próxima maniobra.
@@ -69,7 +75,10 @@ final class Navigator {
             remainingS: remainingTime,
             glyph: offCount >= 3 ? Glyphs.recalculating : next.glyph,
             offRoute: offCount >= 3,
-            arrived: arrived)
+            arrived: arrived,
+            progressM: progress,
+            turnAtM: turnAt,
+            offM: best.dist)
     }
 
     /// La guía como la espera el tablero.
