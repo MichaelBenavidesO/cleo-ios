@@ -36,14 +36,14 @@ final class DashSession {
     static let ctrlPort: UInt16 = 2000
     static let rxPort: UInt16 = 2002
     static let rtpPort: UInt16 = 5000
-    static let hostname = "Cleo iPhone"
+    static let hostname = "Pato iPhone"
 
     // Proveedores: se llaman desde la cola del tablero.
     var statusProvider: () -> PhoneStatus? = { nil }
     var weatherProvider: () -> DashWeather? = { nil }
     var callProvider: () -> CallState = { .none }
     var navProvider: () -> DashNav? = { nil }
-    var titleProvider: () -> String = { "Cleo" }
+    var titleProvider: () -> String = { "Pato" }
 
     var onState: ((DashState) -> Void)?
     var onButton: ((UInt8) -> Void)?

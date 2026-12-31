@@ -48,7 +48,7 @@ el pico y placa. Mandan las señales de la vía.
 2. Sube esta carpeta completa al repositorio (con `git push`, o arrastrando los archivos en la web
    de GitHub con *Add file → Upload files*; incluye la carpeta oculta `.github`).
 3. Ve a la pestaña **Actions** del repositorio. Se ejecuta "Compilar IPA" (unos 5-10 minutos).
-4. Cuando termine en verde, el archivo `Pato.ipa` está en **Releases → Pato para iPhone: última compilación**
+4. Cuando termine en verde, el archivo `Pato.ipa` está en **Releases → Pato para iPhone (última compilación)**
    (o dentro de la ejecución, en *Artifacts*).
 5. Si sale en rojo: abre la ejecución, copia las líneas con `error:` y envíaselas a quien te ayuda
    con el código.
