@@ -37,5 +37,7 @@ xcrun simctl launch "$UDID" "$ID" -ssid RE_K1A2_240101 -vista settings -oscuro S
 xcrun simctl launch "$UDID" com.apple.Preferences > /dev/null; sleep 20
 xcrun simctl launch "$UDID" "$ID" > /dev/null; sleep 4
 xcrun simctl io "$UDID" screenshot salida/app-oscuro.png > /dev/null 2>&1; sips -Z 1300 salida/app-oscuro.png > /dev/null
+sleep 3
+if [ "$(xcrun simctl spawn "$UDID" defaults read "$ID" darkWorks 2> /dev/null)" = 1 ]; then echo "BIEN  en segundo plano salieron los cuadros"; else echo "FALLA en segundo plano no salieron los cuadros"; fi
 xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "CleoBaquiano"' --style compact 2> /dev/null | grep -iE "fatal|crash" | head
 ls -la salida
