@@ -29,10 +29,17 @@ check(DayNight.elevation(medellin, noon) > 55, "al mediodía el sol está alto: 
 check(!DayNight.isNight(.auto, place: medellin, at: noon), "mediodía es de día")
 check(DayNight.isNight(.auto, place: medellin, at: noon.addingTimeInterval(12 * 3600)), "medianoche es de noche")
 
-do {
-    let route = try await Valhalla.route(from: Spot(lat: 6.2088, lng: -75.5680), heading: nil, to: Spot(lat: 6.2445, lng: -75.5736),
+struct City { let name: String, from: Spot, to: Spot }
+
+let cities = [
+    City(name: "medellin", from: Spot(lat: 6.2088, lng: -75.5680), to: Spot(lat: 6.2445, lng: -75.5736)),
+    City(name: "bogota", from: Spot(lat: 4.6533, lng: -74.0836), to: Spot(lat: 4.6980, lng: -74.0310)),
+]
+
+for city in cities { do {
+    let route = try await Valhalla.route(from: city.from, heading: nil, to: city.to,
                                          destinationName: "Mirador", avoidHighways: false, excludeUnpaved: false)
-    print("ruta: \(Int(route.lengthM)) m, \(route.steps.count) maniobras, \(route.steps.filter { $0.matters }.count) con algo que hacer")
+    print("ruta: \(city.name), \(Int(route.lengthM)) m, \(route.steps.count) maniobras, \(route.steps.filter { $0.matters }.count) con algo que hacer")
     let keys = Tiles.along(route)
     await keeper.download(keys) { _ in }
     check(keys.allSatisfy { keeper.has($0) }, "el mapa de la ruta quedó en el disco: \(keys.count) cuadros, \(keeper.megabytes()) MB")
@@ -68,9 +75,9 @@ do {
             }
             try? await Task.sleep(nanoseconds: 60_000_000)
         }
-        if let image = ctx.makeImage() { save(image, name) }
+        if let image = ctx.makeImage() { save(image, "\(city.name)-\(name)") }
         spent.sort()
-        check(!spent.isEmpty && follower.bare == nil, "\(name): \(spent.count) cuadros, mediana \(Int(spent[spent.count / 2])) ms, el peor \(Int(spent.last ?? 0)) ms")
+        check(!spent.isEmpty && follower.bare == nil, "\(city.name) \(name): \(spent.count) cuadros, mediana \(Int(spent[spent.count / 2])) ms, el peor \(Int(spent.last ?? 0)) ms")
     }
 
     await ride("dia", at: turnAt - 76, speed: 10, night: false)
@@ -83,10 +90,10 @@ do {
     for key in whole.tiles(whole.level) { if let tile = await keeper.bring(key) { tiles.append((key, tile)) } }
     if let ctx = Brush.canvas(660, 330) {
         MapInk.draw(MapScene(sight: whole, tiles: tiles, night: true, route: route, goal: route.points.last, rider: false), ctx)
-        if let image = ctx.makeImage() { save(image, "ruta-entera") }
+        if let image = ctx.makeImage() { save(image, "\(city.name)-ruta-entera") }
     }
-    await extras(route)
 } catch {
-    check(false, "la prueba con el mapa real: \(error)")
-}
+    check(false, "\(city.name), la prueba con el mapa real: \(error)")
+} }
+await extras()
 exit(failures == 0 ? 0 : 1)
