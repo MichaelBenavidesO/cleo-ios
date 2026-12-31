@@ -43,6 +43,8 @@ final class AppSettings: ObservableObject {
     @Published var showCameras: Bool { didSet { d.set(showCameras, forKey: "showCameras") } }
     /// La voz de los giros y las cámaras, solo con un casco o intercomunicador conectado.
     @Published var helmetVoice: Bool { didSet { d.set(helmetVoice, forKey: "helmetVoice") } }
+    /// La música de Apple Music en el menú del joystick.
+    @Published var appleMusic: Bool { didSet { d.set(appleMusic, forKey: "appleMusic") } }
     @Published var appTheme: AppTheme { didSet { d.set(appTheme.rawValue, forKey: "appTheme") } }
     @Published var detailedLog: Bool { didSet { d.set(detailedLog, forKey: "detailedLog") } }
     /// Tema del mapa propio: Automático (según el sol), Día o Noche.
@@ -63,6 +65,7 @@ final class AppSettings: ObservableObject {
         showRing = d.object(forKey: "showRing") as? Bool ?? true
         showCameras = d.object(forKey: "showCameras") as? Bool ?? true
         helmetVoice = d.object(forKey: "helmetVoice") as? Bool ?? true
+        appleMusic = d.object(forKey: "appleMusic") as? Bool ?? false
         appTheme = AppTheme(rawValue: d.string(forKey: "appTheme") ?? "") ?? .dark
         detailedLog = d.object(forKey: "detailedLog") as? Bool ?? false
         mapTheme = MapTheme(rawValue: d.string(forKey: "mapTheme") ?? "") ?? .auto

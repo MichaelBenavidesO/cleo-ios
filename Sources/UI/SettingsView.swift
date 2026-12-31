@@ -24,6 +24,8 @@ struct SettingsTab: View {
                     SwitchRow(title: "Anillo del clima", sub: "Cuando no hay ruta: el clima, y la batería si está baja", on: $settings.showRing)
                     Line()
                     SwitchRow(title: "Clima", sub: "La temperatura, junto a la hora del tablero", on: $settings.showWeather)
+                    Line()
+                    SwitchRow(title: "Apple Music", sub: "Cambiar de canción y pausar, en el menú del joystick", on: $settings.appleMusic)
                 }
                 ownMap(look)
                 Group2(title: "Apariencia") {
@@ -43,6 +45,9 @@ struct SettingsTab: View {
             .padding(.horizontal, 20).padding(.vertical, 12)
         }
         .scrollDismissesKeyboard(.interactively)
+        .onChange(of: settings.appleMusic) { on in
+            if on { AppleMusic.ask { ok in if !ok { settings.appleMusic = false } } }
+        }
         .sheet(isPresented: $showLog) { LogView() }
         .task(id: model.mapLoad?.over) { megabytes = await Task.detached { TileKeeper.shared.megabytes() }.value }
     }

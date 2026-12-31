@@ -49,6 +49,9 @@ final class AppModel: NSObject, ObservableObject {
     private var darkSince: Date?
     private var darkMade = 0
     private var menu = DashMenu()
+    private let music = AppleMusic()
+    /// Un aviso corto en el tablero, como la canción que empieza.
+    private var notice: (text: String, until: Date)?
     private var navigator: Navigator?
     private let frames = MapFrames()
     private var mapTimer: Timer?
@@ -218,6 +221,7 @@ final class AppModel: NSObject, ObservableObject {
         }
         cards.menu = menu.card(Date())
         cards.camera = cameraCard
+        if let n = notice, Date() < n.until { cards.hint = n.text }
         if guiding { return cards }
         guard settings.showRing else { return cards }
         let device = UIDevice.current
@@ -345,22 +349,38 @@ final class AppModel: NSObject, ObservableObject {
         }
     }
 
+    /// La canción nueva, unos segundos en el tablero: el reproductor tarda un momento en cambiarla.
+    private func tellSong() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self = self, let song = self.music.song else { return }
+            self.notice = (song, Date().addingTimeInterval(4))
+        }
+    }
+
     private func menuEntries() -> [DashMenu.Entry] {
         var out: [DashMenu.Entry] = []
         if destination != nil { out.append(.stop) }
         out += [garage.own(.home), garage.own(.work)].compactMap { $0.map { .own($0.name) } }
         out.append(.fuel)
+        if settings.appleMusic && music.ready { out += [.next, music.playing ? .pause : .play, .previous] }
         if !guiding { out.append(.ring) }
         return out
     }
 
     private func choose(_ entry: DashMenu.Entry) {
-        dlog("joystick", "menú: \(entry == .fuel ? "gasolina" : entry == .stop ? "quitar la ruta" : entry == .ring ? "anillo" : "un lugar guardado")")
+        if case .own = entry { dlog("joystick", "menú: un lugar guardado") } else { dlog("joystick", "menú: \(entry.title)") }
         switch entry {
         case .own(let name):
             if let place = [garage.own(.home), garage.own(.work)].compactMap({ $0 }).first(where: { $0.name == name }) { go(to: place) }
         case .stop: stopRoute()
         case .ring: settings.showRing.toggle()
+        case .pause, .play: music.toggle()
+        case .next:
+            music.next()
+            tellSong()
+        case .previous:
+            music.previous()
+            tellSong()
         case .fuel:
             guard let here = location.last?.coordinate else { return }
             Task {

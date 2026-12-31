@@ -7,6 +7,7 @@ struct DashMenu {
     enum Entry: Equatable {
         case own(String)
         case fuel, stop, ring
+        case pause, play, next, previous
 
         var title: String {
             switch self {
@@ -14,6 +15,10 @@ struct DashMenu {
             case .fuel: return "Gasolina"
             case .stop: return "Quitar la ruta"
             case .ring: return "Anillo del clima"
+            case .pause: return "Pausar la música"
+            case .play: return "Poner la música"
+            case .next: return "Canción siguiente"
+            case .previous: return "Canción anterior"
             }
         }
     }
