@@ -1,9 +1,68 @@
 import Foundation
 import CoreGraphics
+import CoreLocation
 
 // Lo que la app pone en cada cuadro además del mapa.
 
+/// Las cámaras de verdad de la ciudad que se dibuja.
+var cameras: [SpeedCamera] = []
+
+func readCameras(_ at: Spot, _ city: String) async {
+    for _ in 0..<3 {
+        if let text = try? await CameraKeeper.ask(SpeedCameras.Square(at)) {
+            cameras = SpeedCameras.parse(text)
+            break
+        }
+        try? await Task.sleep(nanoseconds: 5_000_000_000)
+    }
+    check(!cameras.isEmpty, "\(city): \(cameras.count) cámaras en el cuadro, \(cameras.filter { $0.limit != nil }.count) con límite")
+}
+
+/// Lo que se puede comprobar sin red.
+func rules() {
+    let list = SpeedCameras.parse("6.2500000;-75.5700000;60\n6.2600000;-75.5700000;\nmal\n6.2400000;-75.5700000;35 mph\n")
+    check(list.count == 3 && list[0].limit == 60 && list[1].limit == nil && list[2].limit == 56, "lee la lista de cámaras")
+    let at = Spot(latitude: 6.2470, longitude: -75.5700)
+    check(SpeedCameras.ahead(at, heading: 0, list)?.camera == list[0], "yendo al norte, avisa la del norte")
+    check(SpeedCameras.ahead(at, heading: 90, list) == nil, "yendo al oriente, no avisa ninguna")
+    check(!SpeedCameras.looksRight("<html>error</html>"), "una página de error no es una lista")
+    let step = RouteStep(type: 10, exit: 0, glyph: 0, instruction: "Gire a la derecha.", say: "Gire a la derecha.", street: "", beginIndex: 5, lengthM: 0, timeS: 0, isArrival: false)
+    var voice = Prompts()
+    var said: [String] = []
+    for m in stride(from: 400.0, through: 0, by: -10) { if let k = voice.due(step, metres: m, speed: 10) { said.append(Prompts.words(k, step, metres: m)) } }
+    check(said == ["En 250 metros, gire a la derecha.", "Gire a la derecha."], "la voz avisa dos veces: \(said)")
+}
+
+/// Recorre la ruta entera como la recorre una moto, con el GPS temblando, y mira que la guía no se pierda ni salte.
+func rideWhole(_ route: Route, _ city: String) {
+    let navigator = Navigator(route: route)
+    var last = 0.0, jumps = 0, lost = 0, turns = Set<Int>(), end = false
+    for i in 0...Int(route.metres / 12) {
+        let m = Double(i) * 12
+        let (spot, heading) = route.at(m)
+        let shake = Merc.ahead(spot, Double(i * 137 % 360), Double(i * 7 % 13))
+        let fix = CLLocation(coordinate: shake, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 8, course: heading, speed: 12, timestamp: Date())
+        guard let g = navigator.update(fix) else { continue }
+        if g.offRoute { lost += 1 }
+        if abs(g.progressM - m) > 60 { jumps += 1 }
+        if g.progressM < last - 40 { jumps += 1 }
+        last = g.progressM
+        if let s = g.step { turns.insert(s.beginIndex) }
+        end = end || g.arrived
+    }
+    check(lost == 0 && jumps == 0 && end, "\(city): guía de punta a punta, \(turns.count) maniobras, \(lost) veces perdida, \(jumps) saltos, \(end ? "llegó" : "no llegó")")
+    let away = Merc.ahead(route.at(route.metres / 2).0, route.at(route.metres / 2).1 + 90, 300)
+    var off = false
+    for _ in 0..<6 { off = navigator.update(CLLocation(coordinate: away, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 8, course: 0, speed: 12, timestamp: Date()))?.offRoute ?? false }
+    check(off || end, "\(city): a 300 m de la ruta, pide otra")
+}
+
 func decorate(_ input: inout MapInput) {
+    input.cameras = cameras.map { $0.spot }
+    if let fix = input.fix, let next = SpeedCameras.ahead(fix.coordinate, heading: fix.course, cameras) {
+        input.cards.camera = CameraCard(distance: "Cámara \(Int(next.metres / 10) * 10) m", limit: next.camera.limit,
+                                        fast: next.camera.limit.map { fix.speed * 3.6 > Double($0) + SpeedCameras.tolerance } ?? false)
+    }
     if let g = input.guidance {
         input.cards.turn = RouteCards.of(g, comma: true)
     } else {

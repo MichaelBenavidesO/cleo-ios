@@ -19,6 +19,8 @@ struct SettingsTab: View {
                 Group2(title: "En el tablero") {
                     SwitchRow(title: "Giro arriba", sub: "La tarjeta de Cleo en vez de la burbuja del tablero", on: $settings.cardOnTop)
                     Line()
+                    SwitchRow(title: "Cámaras", sub: "Los radares en el mapa, con aviso 500 m antes", on: $settings.showCameras)
+                    Line()
                     SwitchRow(title: "Anillo del clima", sub: "Cuando no hay ruta: el clima, y la batería si está baja", on: $settings.showRing)
                     Line()
                     SwitchRow(title: "Clima", sub: "La temperatura, junto a la hora del tablero", on: $settings.showWeather)
@@ -64,6 +66,8 @@ struct SettingsTab: View {
     private func ownMap(_ look: Look) -> some View {
         let load = model.mapLoad.flatMap { $0.zone ? $0 : nil }
         return Group2(title: "Mapa propio") {
+            SwitchRow(title: "Voz en el casco", sub: "Dice los giros y las cámaras en el intercomunicador", on: $settings.helmetVoice)
+            Line()
             SwitchRow(title: "Evitar vías destapadas", sub: "Para la próxima ruta que busques", on: $settings.excludeUnpaved)
             Line()
             SwitchRow(title: "Evitar autopistas", sub: "Para la próxima ruta que busques", on: $settings.avoidHighways)
@@ -110,7 +114,7 @@ struct SettingsTab: View {
         return Text("""
         Cleo para iPhone \(version). Versión no oficial, portada de Cleo Baquiano (Afecheverri) y REau (Murkiriel), con licencia AGPL-3.0. Sin relación con Royal Enfield.
 
-        Mapa: OpenFreeMap © OpenMapTiles, datos © colaboradores de OpenStreetMap. Rutas: Valhalla, servidor de FOSSGIS. Búsqueda: Apple. Clima: Open-Meteo. Letra: Hanken Grotesk.
+        Mapa: OpenFreeMap © OpenMapTiles, datos y radares © colaboradores de OpenStreetMap (los radares, por Overpass: puede faltar alguno). Rutas: Valhalla, servidor de FOSSGIS. Búsqueda: Apple. Clima: Open-Meteo. Letra: Hanken Grotesk.
         """)
         .font(.cleo(13)).foregroundColor(look.soft).frame(maxWidth: .infinity, alignment: .leading)
     }

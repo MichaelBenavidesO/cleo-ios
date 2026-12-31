@@ -8,6 +8,8 @@ struct RouteStep {
     let exit: Int
     let glyph: Int
     let instruction: String
+    /// Lo que dice la voz: más corto que la instrucción.
+    let say: String
     let street: String
     let beginIndex: Int
     let lengthM: Double
@@ -120,6 +122,7 @@ enum Valhalla {
                     exit: m.roundabout_exit_count ?? 0,
                     glyph: Glyphs.forValhalla(type: m.type, roundaboutExit: m.roundabout_exit_count),
                     instruction: m.instruction,
+                    say: m.verbal_transition_alert_instruction ?? m.instruction,
                     street: street,
                     beginIndex: m.begin_shape_index + offset,
                     lengthM: m.length * 1000,
@@ -181,6 +184,7 @@ enum Valhalla {
     private struct VManeuver: Decodable {
         let type: Int
         let instruction: String
+        let verbal_transition_alert_instruction: String?
         let street_names: [String]?
         let begin_street_names: [String]?
         let length: Double

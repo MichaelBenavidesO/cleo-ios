@@ -33,6 +33,12 @@ final class AppModel: NSObject, ObservableObject {
     let preview = MapPreview()
     let garage = Garage()
     let trips = TripKeeper()
+    private let cameraKeeper = CameraKeeper()
+    private var cameras: [SpeedCamera] = []
+    private var cameraCard: CameraCard?
+    private var cameraTold: SpeedCamera?
+    private let voice = HelmetVoice()
+    private var prompts = Prompts()
 
     private var session: DashSession?
     private var encoder: H264Encoder?
@@ -192,6 +198,7 @@ final class AppModel: NSObject, ObservableObject {
         input.comma = settings.decimalComma
         input.feet = settings.cardOnTop
         input.cards = cards()
+        if settings.showCameras { input.cameras = cameras.map { $0.spot } }
         return input
     }
 
@@ -200,8 +207,9 @@ final class AppModel: NSObject, ObservableObject {
         var cards = DashCards()
         if guiding {
             if settings.cardOnTop { cards.turn = guidance.flatMap { RouteCards.of($0, comma: settings.decimalComma) } }
-            return cards
         }
+        cards.camera = cameraCard
+        if guiding { return cards }
         guard settings.showRing else { return cards }
         let device = UIDevice.current
         let percent = Int((device.batteryLevel * 100).rounded())
@@ -277,12 +285,14 @@ final class AppModel: NSObject, ObservableObject {
         keepNearby(loc)
         if waitingPlace { findRoute() }
         if guiding || dashState == .streaming { trips.add(loc) }
+        watchCameras(loc)
         refreshStatus(loc)
 
         if guiding, let navigator = navigator {
             if let g = navigator.update(loc) {
                 guidance = g
                 navShared.set(dashNav(g))
+                speak(g, speed: max(0, loc.speed))
                 if g.offRoute && Date().timeIntervalSince(lastReroute) > 12 {
                     lastReroute = Date()
                     dlog("guía", "fuera de la ruta: recalculando")
@@ -291,6 +301,7 @@ final class AppModel: NSObject, ObservableObject {
                 if g.arrived {
                     if arrivedAt == nil {
                         arrivedAt = Date()
+                        if settings.helmetVoice { voice.say("Has llegado a tu destino") }
                         dlog("guía", "llegaste a \(destination?.name ?? "tu destino")")
                     } else if let t = arrivedAt, Date().timeIntervalSince(t) > 20 {
                         stopRoute()
@@ -316,6 +327,37 @@ final class AppModel: NSObject, ObservableObject {
                 }
             }
         }
+    }
+
+    /// La cámara que viene, para la tarjeta y la voz: una sola vez por cámara.
+    private func watchCameras(_ loc: CLLocation) {
+        guard settings.showCameras else {
+            cameras = []
+            cameraCard = nil
+            return
+        }
+        cameras = cameraKeeper.around(loc.coordinate)
+        // Quieta, la moto no sabe hacia dónde va: se queda lo último que se dijo.
+        guard loc.speed >= SpeedCameras.moving, loc.course >= 0 else { return }
+        guard let next = SpeedCameras.ahead(loc.coordinate, heading: loc.course, cameras) else {
+            cameraCard = nil
+            return
+        }
+        let metres = Int((next.metres / 10).rounded()) * 10
+        let fast = next.camera.limit.map { loc.speed * 3.6 > Double($0) + SpeedCameras.tolerance } ?? false
+        cameraCard = CameraCard(distance: "Cámara \(metres) m", limit: next.camera.limit, fast: fast)
+        if cameraTold != next.camera {
+            cameraTold = next.camera
+            dlog("cámaras", "una a \(metres) m\(next.camera.limit.map { ", límite \($0)" } ?? "")")
+            if settings.helmetVoice {
+                voice.say("Cámara de velocidad a \(Prompts.spoken(next.metres)) metros" + (next.camera.limit.map { ". Límite, \($0)" } ?? ""))
+            }
+        }
+    }
+
+    private func speak(_ g: GuidanceInfo, speed: Double) {
+        guard settings.helmetVoice, !g.offRoute, !g.arrived, let step = g.step else { return }
+        if let kind = prompts.due(step, metres: g.distanceToTurnM, speed: speed) { voice.say(Prompts.words(kind, step, metres: g.distanceToTurnM)) }
     }
 
     private func refreshStatus(_ loc: CLLocation? = nil) {
@@ -405,9 +447,13 @@ final class AppModel: NSObject, ObservableObject {
 
     private func applyRoute(_ r: Route) {
         route = r
-        if guiding { navigator = Navigator(route: r) }
+        if guiding {
+            navigator = Navigator(route: r)
+            prompts = Prompts()
+        }
         // El pedazo del mapa de la ruta viene al teléfono, para la vía sin señal.
         keepMap(Tiles.along(r), zone: false)
+        if settings.showCameras { cameraKeeper.bring(along: r) }
     }
 
     /// Guarda la zona: el mapa a 30 km a la redonda.
@@ -442,6 +488,7 @@ final class AppModel: NSObject, ObservableObject {
     private func startGuidance() {
         guard let r = route else { return }
         navigator = Navigator(route: r)
+        prompts = Prompts()
         guiding = true
         arrivedAt = nil
         titleShared.set(destination?.name ?? "Cleo")

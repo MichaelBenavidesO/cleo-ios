@@ -29,6 +29,8 @@ func dark(_ at: Date) -> Bool { DayNight.isNight(theme: .auto, date: at, place: 
 check(!dark(noon), "al mediodía el mapa es de día")
 check(dark(noon.addingTimeInterval(12 * 3600)), "a medianoche el mapa es de noche")
 
+rules()
+
 struct City { let name: String, from: Spot, to: Spot }
 
 let cities = [
@@ -40,6 +42,8 @@ for city in cities { do {
     let route = try await Valhalla.route(from: city.from, heading: nil, to: city.to,
                                          destinationName: "Mirador", avoidHighways: false, excludeUnpaved: false)
     print("ruta: \(city.name), \(Int(route.lengthM)) m, \(route.steps.count) maniobras, \(route.steps.filter { $0.matters }.count) con algo que hacer")
+    rideWhole(route, city.name)
+    await readCameras(city.from, city.name)
     let keys = Tiles.along(route)
     keeper.prefetch(keys)
     for _ in 0..<240 where !keys.allSatisfy({ keeper.has($0) }) { try? await Task.sleep(nanoseconds: 500_000_000) }
@@ -82,6 +86,16 @@ for city in cities { do {
     await ride("rapido", at: route.lengthM / 2, speed: 27, night: false)
     await ride("sin-ruta", at: route.lengthM / 3, speed: 8, night: true, following: false)
 
+    // Donde la ruta pasa frente a una cámara, si pasa.
+    var m = 0.0
+    while m < route.metres {
+        let (spot, heading) = route.at(m)
+        if let next = SpeedCameras.ahead(spot, heading: heading, cameras), (200.0...320.0).contains(next.metres) {
+            await ride("camara", at: m, speed: 19, night: false)
+            break
+        }
+        m += 40
+    }
 } catch {
     check(false, "\(city.name), la prueba con el mapa real: \(error)")
 } }

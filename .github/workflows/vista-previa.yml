@@ -17,7 +17,7 @@ jobs:
       - name: Compilar
         run: |
           swiftc -O -swift-version 5 -o vista \
-            Herramientas/VistaPrevia/*.swift Sources/Map/*.swift Sources/Nav/Route.swift Sources/Nav/Navigator.swift \
+            Herramientas/VistaPrevia/*.swift Sources/Map/*.swift Sources/Nav/Route.swift Sources/Nav/Navigator.swift Sources/Nav/SpeedCameras.swift Sources/Nav/Voice.swift \
             Sources/Util/Net.swift Sources/Util/Log.swift Sources/Dash/DashCommands.swift Sources/Dash/K1G.swift Sources/Dash/DashCrypto.swift \
             2>&1 | grep -E "error|warning: unre" || test -x vista
       - name: Dibujar

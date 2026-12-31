@@ -21,12 +21,15 @@ struct GuidanceInfo {
     var step: RouteStep?
 }
 
-/// Sigue la posición sobre la ruta y calcula la próxima maniobra.
+/// Sigue la posición sobre la ruta y calcula la próxima maniobra. Portado de `Guide` en `maps/Guide.kt`.
 final class Navigator {
     let route: Route
-    private var segment = 0
-    private var offCount = 0
-    private(set) var arrived = false
+    private var metres = 0.0
+    private var started = false
+    private var bad = 0
+    private var arrived = false
+
+    private struct Near { let metres: Double, off: Double, heading: Double }
 
     init(route: Route) {
         self.route = route
@@ -34,54 +37,67 @@ final class Navigator {
 
     /// Devuelve la guía para esta posición. `offRoute` pide recalcular.
     func update(_ location: CLLocation) -> GuidanceInfo? {
-        let pts = route.points
-        guard pts.count >= 2, !route.steps.isEmpty else { return nil }
-        let p = location.coordinate
-
-        // Busca el segmento más cercano cerca del último conocido.
-        let from = max(0, segment - 5)
-        let to = min(pts.count - 2, segment + 300)
-        var best = (index: segment, dist: Double.greatestFiniteMagnitude, t: 0.0)
-        for i in from...to {
-            let (d, t) = Geo.project(p, pts[i], pts[i + 1])
-            if d < best.dist { best = (i, d, t) }
+        guard route.points.count >= 2, !route.steps.isEmpty else { return nil }
+        let at = location.coordinate
+        let speed = max(0, location.speed)
+        let course: Double? = location.course >= 0 && speed > 1.5 ? location.course : nil
+        // Primero el tramo que sigue: así una vía que pasa dos veces por el mismo lugar no confunde.
+        let near = started ? nearest(at, metres - 60, metres + max(250, speed * 12)) : nil
+        let allowed = min(max(35, location.horizontalAccuracy * 1.6), 90)
+        func fits(_ n: Near) -> Bool { n.off <= allowed && !against(n, speed, course) }
+        var chosen = near.flatMap { fits($0) ? $0 : nil }
+        var shown = chosen ?? near
+        if chosen == nil {
+            let anywhere = nearest(at, 0, route.metres)
+            if fits(anywhere) { chosen = anywhere }
+            shown = chosen ?? near ?? anywhere
         }
-        // Si está lejos, busca en toda la ruta (por ejemplo, tras un túnel).
-        if best.dist > 80 {
-            for i in 0..<(pts.count - 1) {
-                let (d, t) = Geo.project(p, pts[i], pts[i + 1])
-                if d < best.dist { best = (i, d, t) }
-            }
+        if let chosen = chosen {
+            metres = chosen.metres
+            started = true
+            bad = 0
+        } else {
+            bad += 1
         }
-
-        let tolerance = max(45.0, location.horizontalAccuracy * 1.5)
-        if best.dist > tolerance { offCount += 1 } else { offCount = 0; segment = best.index }
-
-        let segLen = route.cumulative[best.index + 1] - route.cumulative[best.index]
-        let progress = route.cumulative[best.index] + segLen * best.t
-        let remaining = max(0, route.lengthM - progress)
-
-        // La próxima maniobra es la primera que pide hacer algo más adelante del punto actual.
-        let next = route.steps.first { $0.beginIndex > best.index && $0.matters } ?? route.steps.last!
-        let turnAt = route.cumulative[min(next.beginIndex, route.cumulative.count - 1)]
-        let toTurn = max(0, turnAt - progress)
-
-        if remaining < 25 || (next.isArrival && toTurn < 25) { arrived = true }
-
-        let remainingTime = route.lengthM > 0 ? route.timeS * remaining / route.lengthM : 0
+        let off = shown?.off ?? 0
+        let lost = bad >= 5
+        func metre(_ step: RouteStep) -> Double { route.cumulative[min(max(step.beginIndex, 0), route.cumulative.count - 1)] }
+        // La próxima maniobra es la primera que pide hacer algo más adelante.
+        let next = route.steps.first { metre($0) > metres + 6 && $0.matters } ?? route.steps.last!
+        let turnAt = metre(next)
+        let remaining = max(0, route.metres - metres)
+        if started && remaining < 30 && off < 40 { arrived = true }
         return GuidanceInfo(
             instruction: next.instruction,
             street: next.street,
-            distanceToTurnM: toTurn,
+            distanceToTurnM: max(0, turnAt - metres),
             remainingM: remaining,
-            remainingS: remainingTime,
-            glyph: offCount >= 3 ? Glyphs.recalculating : next.glyph,
-            offRoute: offCount >= 3,
+            remainingS: route.metres > 0 ? route.timeS * remaining / route.metres : 0,
+            glyph: lost ? Glyphs.recalculating : next.glyph,
+            offRoute: lost && !arrived,
             arrived: arrived,
-            progressM: progress,
+            progressM: metres,
             turnAtM: turnAt,
-            offM: best.dist,
+            offM: off,
             step: next)
+    }
+
+    /// Va por la ruta, pero en sentido contrario.
+    private func against(_ n: Near, _ speed: Double, _ course: Double?) -> Bool {
+        guard let course = course, speed > 4 else { return false }
+        return abs(Merc.turn(n.heading, course)) > 110
+    }
+
+    /// El punto de la ruta más cercano entre dos de sus metros.
+    private func nearest(_ at: Spot, _ from: Double, _ to: Double) -> Near {
+        let first = route.segment(min(max(from, 0), route.metres)), last = route.segment(min(max(to, 0), route.metres))
+        var best = (i: first, off: Double.greatestFiniteMagnitude, t: 0.0)
+        for i in first...max(first, last) {
+            let (d, t) = Geo.project(at, route.points[i], route.points[i + 1])
+            if d < best.off { best = (i, d, t) }
+        }
+        let a = route.cumulative[best.i], b = route.cumulative[best.i + 1]
+        return Near(metres: a + (b - a) * best.t, off: best.off, heading: Merc.bearing(route.points[best.i], route.points[best.i + 1]))
     }
 
     /// La guía como la espera el tablero.

@@ -39,6 +39,10 @@ final class AppSettings: ObservableObject {
     @Published var cardOnTop: Bool { didSet { d.set(cardOnTop, forKey: "cardOnTop") } }
     /// El anillo del clima y la batería, cuando no hay guía.
     @Published var showRing: Bool { didSet { d.set(showRing, forKey: "showRing") } }
+    /// Las cámaras de velocidad: en el mapa y con aviso 500 m antes.
+    @Published var showCameras: Bool { didSet { d.set(showCameras, forKey: "showCameras") } }
+    /// La voz de los giros y las cámaras, solo con un casco o intercomunicador conectado.
+    @Published var helmetVoice: Bool { didSet { d.set(helmetVoice, forKey: "helmetVoice") } }
     @Published var appTheme: AppTheme { didSet { d.set(appTheme.rawValue, forKey: "appTheme") } }
     @Published var detailedLog: Bool { didSet { d.set(detailedLog, forKey: "detailedLog") } }
     /// Tema del mapa propio: Automático (según el sol), Día o Noche.
@@ -57,6 +61,8 @@ final class AppSettings: ObservableObject {
         showWeather = d.object(forKey: "showWeather") as? Bool ?? true
         cardOnTop = d.object(forKey: "cardOnTop") as? Bool ?? true
         showRing = d.object(forKey: "showRing") as? Bool ?? true
+        showCameras = d.object(forKey: "showCameras") as? Bool ?? true
+        helmetVoice = d.object(forKey: "helmetVoice") as? Bool ?? true
         appTheme = AppTheme(rawValue: d.string(forKey: "appTheme") ?? "") ?? .dark
         detailedLog = d.object(forKey: "detailedLog") as? Bool ?? false
         mapTheme = MapTheme(rawValue: d.string(forKey: "mapTheme") ?? "") ?? .auto
