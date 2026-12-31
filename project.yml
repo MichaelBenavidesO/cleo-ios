@@ -1,0 +1,40 @@
+name: CleoBaquiano
+options:
+  bundleIdPrefix: com.cleobaquiano
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+targets:
+  CleoBaquiano:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    info:
+      path: Support/Info.plist
+      properties:
+        CFBundleDisplayName: Cleo
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UIRequiresPersistentWiFi: true
+        UIBackgroundModes:
+          - location
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSLocationWhenInUseUsageDescription: "Cleo usa tu ubicación para guiarte y mostrar el mapa en el Tripper."
+        NSLocationAlwaysAndWhenInUseUsageDescription: "Cleo usa tu ubicación para seguir guiándote con la pantalla bloqueada."
+        NSLocalNetworkUsageDescription: "Cleo se comunica con el tablero Tripper de la moto por su Wi-Fi."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cleobaquiano.ios
+        PRODUCT_NAME: CleoBaquiano
+        SWIFT_VERSION: "5.0"
+        SWIFT_STRICT_CONCURRENCY: minimal
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        ENABLE_BITCODE: NO
